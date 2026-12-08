@@ -274,6 +274,61 @@ export function spiralTexture(turns: number): THREE.Texture {
   return texture;
 }
 
+export const DangerWhite = '#f4f4f0';
+export const DangerBlack = '#141414';
+const SlowDownYellow = '#eec418';
+const SlowDownGreen = '#188440';
+
+/**
+ * The square board of joonised 46-47 before a temporary speed restriction: yellow towards the
+ * trains it warns, green on the back, inside a thin black line and a white edge.
+ */
+export function slowDownFace(green: boolean): THREE.Texture {
+  const w = 128;
+  const [element, c] = canvas2d(w, w);
+  const square = (inset: number, color: string) => {
+    c.fillStyle = color;
+    c.fillRect(inset, inset, w - 2 * inset, w - 2 * inset);
+  };
+  square(0, DangerWhite);
+  square(w * 0.04, DangerBlack);
+  square(w * (0.04 + 0.035), green ? SlowDownGreen : SlowDownYellow);
+  return canvasTexture(element);
+}
+
+/**
+ * "Ohtliku koha algus" (joonis 50): a black disc with white reflectors round the edge and a white
+ * centre crossed by a black bar with three white dots; "lõpp" (joonis 51) on the back has the
+ * bar upright.
+ */
+export function dangerFace(end: boolean): THREE.Texture {
+  const w = 256;
+  const r = w / 2;
+  const [element, c] = canvas2d(w, w);
+  const circle = (cx: number, cy: number, radius: number, color: string) => {
+    c.beginPath();
+    c.arc(cx, cy, radius, 0, Math.PI * 2);
+    c.fillStyle = color;
+    c.fill();
+  };
+  circle(r, r, r, DangerBlack);
+  for (let i = 0; i < 8; ++i) {
+    const a = (Math.PI * 2 * i) / 8;
+    circle(r + Math.cos(a) * r * 0.78, r + Math.sin(a) * r * 0.78, r * 0.15, DangerWhite);
+  }
+  circle(r, r, r * 0.58, DangerWhite);
+  const long = 2 * r * 0.58;
+  const short = r * 0.34;
+  c.fillStyle = DangerBlack;
+  if (end) c.fillRect(r - short / 2, r - long / 2, short, long);
+  else c.fillRect(r - long / 2, r - short / 2, long, short);
+  for (const k of [-1, 0, 1]) {
+    const along = k * r * 0.36;
+    circle(end ? r : r + along, end ? r + along : r, r * 0.12, DangerWhite);
+  }
+  return canvasTexture(element);
+}
+
 /** Plate on the mast of a barrier signal: "T" (joonis 33), or "H" over "T" for its warning signal (joonis 34). */
 export function crossingPlateFace(warning: boolean): THREE.Texture {
   const w = 96;

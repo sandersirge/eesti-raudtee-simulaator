@@ -5,6 +5,8 @@ export * from './interlocking';
 export * as layout from './layout';
 export * from './level-crossing';
 export * from './lineside-display';
+export * from './railway-simulation';
+export * from './random';
 export * from './signal';
 export * from './track';
 export * from './train';

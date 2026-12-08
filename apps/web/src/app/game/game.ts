@@ -8,7 +8,7 @@ import {
   inject,
   viewChild,
 } from '@angular/core';
-import { signalAspectShortName } from '@raudtee/simulation';
+import { signalAspectShortName, SimulationOptions, Weather } from '@raudtee/simulation';
 import { CameraMode, SceneRenderer } from '../rendering/scene-renderer';
 import { CabSignal } from '../hud/cab-signal';
 import { LeverPanel } from '../hud/lever-panel';
@@ -59,11 +59,20 @@ const BrakeLabels = ['VABASTUS', 'B1', 'B2', 'B3', 'HÄDA'] as const;
       <span>Dispetšer: {{ state().automaticDispatcher ? 'automaatne' : 'käsitsi' }}</span>
       <span>Vooluvõttur: {{ pantograph() }}</span>
     </div>
+    <div class="run">
+      <span>{{ state().scenario }}</span>
+      <span>Ilm: {{ state().weatherName }}</span>
+      <span>{{ restriction() }}</span>
+      <span>Seeme: {{ state().seed }}</span>
+    </div>
     <div class="keys">
       W/S jõud · E/D pidur · H vile · Tühik valvsus · K kutsesignaal · M dispetšer · 1/2/0 marsruut ·
-      P vooluvõttur · V vaade · N uus sõit
+      P vooluvõttur · V kabiini vahetus · C kaamera · N uus sõit
     </div>
     <div class="alerts">
+      @if (state().collided) {
+        <div class="alert danger">KOKKUPÕRGE</div>
+      }
       @if (protection().spad) {
         <div class="alert danger">PUNASE FOORI MÖÖDASÕIT</div>
       }
@@ -101,12 +110,13 @@ const BrakeLabels = ['VABASTUS', 'B1', 'B2', 'B3', 'HÄDA'] as const;
       position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
       display: flex; align-items: flex-end; gap: 12px;
     }
-    .status, .keys {
+    .status, .keys, .run {
       position: absolute; left: 16px; display: flex; gap: 16px;
       padding: 6px 12px; background: rgb(16 21 26 / 85%); color: #c8dcff; font: 13px system-ui, sans-serif;
     }
     .status { top: 16px; }
     .keys { top: 48px; color: #8a96a0; font-size: 12px; }
+    .run { top: 78px; color: #a8b4c0; font-size: 12px; }
     .alerts {
       position: absolute; top: 16px; right: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
       font: 600 14px system-ui, sans-serif;
@@ -132,24 +142,45 @@ export class Game {
     const callOn = next.callOn ? ' + kutsesignaal' : '';
     return `Foor ${next.name}: ${signalAspectShortName(next.aspect)}${callOn}, ${Math.round(next.distanceMeters)} m`;
   });
+  protected readonly restriction = computed(() => {
+    const restrictions = this.state().restrictions;
+    if (restrictions.length === 0) return 'Hoiatusi pole';
+    return restrictions
+      .map((r) => `Hoiatus: km ${(r.fromX / 1000).toFixed(1)}-${(r.toX / 1000).toFixed(1)} ${r.speedKmh} km/h`)
+      .join(', ');
+  });
   protected readonly pantograph = computed(() => {
     const height = this.state().pantographHeight;
-    const raised = this.simulation.player.pantographRaised;
+    const raised = this.simulation.run.playerTrain.pantographRaised;
     if (raised) return height >= 1 ? 'üleval' : 'tõuseb';
     return height <= 0 ? 'all' : 'langeb';
   });
 
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('view');
   private renderer?: SceneRenderer;
+  /** Options from the address: a seed or the plain run is kept for the first run only. */
+  private runOptions: SimulationOptions = {};
 
   constructor() {
     const destroyRef = inject(DestroyRef);
     afterNextRender(() => {
       const canvas = this.canvas().nativeElement;
-      const renderer = new SceneRenderer(canvas, this.simulation.track, this.simulation.levelCrossing);
-      // Debug aids: ?at=<metres> starts the train there, ?view=cab in the cab, ?airgap=1 switches
-      // the air gap indicator on, ?stall=<seconds> stalls a car on the level crossing.
+      // Debug aids: ?seed=<n> replays a run, ?scenario=<0-3> picks the start, ?plain=1 gives the
+      // plain demo run, ?weather=<clear|hazy|overcast|fog|frost> sets the weather, ?at=<metres>
+      // starts the train there, ?view=cab in the cab, ?airgap=1 switches the air gap indicator
+      // on, ?stall=<seconds> stalls a car on the level crossing.
       const params = new URLSearchParams(window.location.search);
+      const seed = Number(params.get('seed'));
+      const scenario = params.get('scenario');
+      this.runOptions = {
+        seed: seed > 0 ? seed : undefined,
+        scenario: scenario !== null ? Number(scenario) : undefined,
+        randomize: params.get('plain') !== '1',
+      };
+      this.simulation.newRun(this.runOptions);
+      const weather = params.get('weather') as Weather | null;
+      if (weather && Object.values(Weather).includes(weather)) this.simulation.setWeather(weather);
+      const renderer = new SceneRenderer(canvas, this.simulation.run);
       const at = Number(params.get('at'));
       if (at > 0) this.simulation.placeAt(at);
       if (params.get('airgap') === '1') this.simulation.setAirGapLit(true);
@@ -164,17 +195,15 @@ export class Game {
 
       let last = performance.now();
       let frame = 0;
+      let runId = this.simulation.state().runId;
       const loop = (now: number) => {
         this.simulation.step((now - last) / 1000);
         last = now;
-        const state = this.simulation.state();
-        renderer.render(this.simulation.player, this.simulation.path, {
-          lineside: this.simulation.lineside,
-          crossing: state.crossing,
-          airGapLit: state.airGapLit,
-          timeSeconds: state.timeSeconds,
-          secondsSinceArc: this.simulation.driverDuties.secondsSinceArc(state.timeSeconds),
-        });
+        if (this.simulation.state().runId !== runId) {
+          runId = this.simulation.state().runId;
+          renderer.setRun(this.simulation.run);
+        }
+        renderer.render();
         frame = requestAnimationFrame(loop);
       };
       frame = requestAnimationFrame(loop);
@@ -234,9 +263,12 @@ export class Game {
         sim.togglePantograph();
         break;
       case 'KeyN':
-        sim.newRun();
+        sim.newRun({ scenario: this.runOptions.scenario, randomize: this.runOptions.randomize });
         break;
       case 'KeyV':
+        sim.changeCab();
+        break;
+      case 'KeyC':
         if (this.renderer) {
           const next: CameraMode = this.renderer.cameraMode === 'cab' ? 'chase' : 'cab';
           this.renderer.cameraMode = next;

@@ -2,7 +2,17 @@ import * as THREE from 'three';
 import { Eastbound, SignKind, Track, TrackSign, Westbound } from '@raudtee/simulation';
 import { latticeMast } from './catenary-mesh';
 import { beam, box, faceX, lambert, lineside, LocalGroundY, MeshBatch, post } from './geometry';
-import { boardAspect, BoardBack, boardFace, diamondFace, spiralTexture } from './sign-faces';
+import {
+  boardAspect,
+  BoardBack,
+  boardFace,
+  DangerBlack,
+  dangerFace,
+  DangerWhite,
+  diamondFace,
+  slowDownFace,
+  spiralTexture,
+} from './sign-faces';
 import { PlatformHeight, RailTopHeight } from './track-mesh';
 
 // Dimensions in metres from the rail top, from the C++ render::signs.
@@ -45,6 +55,16 @@ const CatenaryEndArmReach = 0.9;
 const CatenaryEndHangerSpread = 0.5;
 const CatenaryMastOffset = 3.5;
 const CatenaryMastHalfWidth = 0.2;
+const SlowDownBoardSize = 0.7;
+const SlowDownBoardCenterY = 2.2;
+const SlowDownBoardThickness = 0.02;
+const DangerDiscRadius = 0.4;
+const DangerDiscCenterY = 2.0;
+const DangerDiscThickness = 0.03;
+const DangerPostStripes = 9; // odd: white at both ends
+const DangerBackingFactor = 0.98; // the black disc behind the faces
+const DangerFaceLift = 0.004;
+const DangerPostSize = 0.1;
 
 const PlatformTopY = PlatformHeight - RailTopHeight;
 
@@ -56,14 +76,15 @@ const mastSignSide = (sign: TrackSign) => (sign.direction === Eastbound ? 1 : -1
  * trains they are meant for (speed limit, whistle, station boundary), the first-car stop boards
  * and station names on the platforms, kilometre posts, spiral fouling posts, the diamond boards
  * of the overhead line on its masts, and "kontaktvõrgu lõpp" hung over the track. The air gap's
- * "vooluvõtturi allalaskmine" indicators flash white while switched on.
+ * "vooluvõtturi allalaskmine" indicators flash white while switched on. A run's temporary speed
+ * restriction adds its warning boards and its "ohtliku koha" discs.
  */
 export class SignMeshes {
   readonly group = new THREE.Group();
   private readonly indicatorLamps: THREE.Mesh[] = [];
   private readonly textures: THREE.Texture[] = [];
 
-  constructor(track: Track) {
+  constructor(track: Track, signs: readonly TrackSign[] = track.signs) {
     const steel = lambert(0x767a7c);
     const concrete = lambert(0xecebe4);
     const tube = lambert(0xb0b4b6);
@@ -85,7 +106,14 @@ export class SignMeshes {
       this.group.add(mesh);
     };
 
-    for (const sign of track.signs) {
+    const slowDownFront = this.faceMaterial(slowDownFace(false));
+    const slowDownBack = this.faceMaterial(slowDownFace(true));
+    const dangerStart = this.faceMaterial(dangerFace(false));
+    const dangerEnd = this.faceMaterial(dangerFace(true));
+    const dangerWhite = lambert(DangerWhite);
+    const dangerBlack = lambert(DangerBlack);
+
+    for (const sign of signs) {
       const x = sign.positionMeters;
       const z = track.signLateral(sign);
       const at = lineside(x, z, sign.direction === Westbound);
@@ -183,8 +211,33 @@ export class SignMeshes {
           addFace(this.faceMaterial(boardFace(sign.kind, sign.text, true)), faceX(FaceOffset, CatenaryEndCenterY, 0, CatenaryEndWidth, h, false), at);
           break;
         }
-        default:
-          break; // temporary restriction boards come with the random runs
+        case SignKind.SlowDownBoard: {
+          // The board sits on the post; yellow faces the trains, green the back (joonised 46-47).
+          batch.add(steel, box(new THREE.Vector3(0, (SlowDownBoardCenterY + LocalGroundY) / 2, 0), new THREE.Vector3(PostSize, SlowDownBoardCenterY - LocalGroundY, PostSize)), at);
+          const boardX = -PostSize / 2 - SlowDownBoardThickness / 2;
+          batch.add(dangerWhite, box(new THREE.Vector3(boardX, SlowDownBoardCenterY, 0), new THREE.Vector3(SlowDownBoardThickness, SlowDownBoardSize, SlowDownBoardSize)), at);
+          const half = SlowDownBoardThickness / 2 + DangerFaceLift;
+          addFace(slowDownFront, faceX(boardX - half, SlowDownBoardCenterY, 0, SlowDownBoardSize, SlowDownBoardSize), at);
+          addFace(slowDownBack, faceX(boardX + half, SlowDownBoardCenterY, 0, SlowDownBoardSize, SlowDownBoardSize, false), at);
+          break;
+        }
+        case SignKind.DangerStart: {
+          // "Ohtliku koha algus" towards the trains, "lõpp" on the back (joonised 50-51): a black
+          // disc on a black and white striped post, white at both ends.
+          const postTop = DangerDiscCenterY - DangerDiscRadius;
+          const stripe = (postTop - LocalGroundY) / DangerPostStripes;
+          for (let i = 0; i < DangerPostStripes; ++i)
+            batch.add(i % 2 === 0 ? dangerWhite : dangerBlack, box(new THREE.Vector3(0, LocalGroundY + stripe * (i + 0.5), 0), new THREE.Vector3(DangerPostSize, stripe, DangerPostSize)), at);
+          const disc = new THREE.CylinderGeometry(DangerDiscRadius * DangerBackingFactor, DangerDiscRadius * DangerBackingFactor, DangerDiscThickness, 40)
+            .rotateZ(Math.PI / 2)
+            .translate(0, DangerDiscCenterY, 0);
+          batch.add(dangerBlack, disc, at);
+          const size = 2 * DangerDiscRadius;
+          const half = DangerDiscThickness / 2 + DangerFaceLift;
+          addFace(dangerStart, faceX(-half, DangerDiscCenterY, 0, size, size), at);
+          addFace(dangerEnd, faceX(half, DangerDiscCenterY, 0, size, size, false), at);
+          break;
+        }
       }
     }
     batch.build(this.group);

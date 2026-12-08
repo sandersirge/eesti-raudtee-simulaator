@@ -17,13 +17,13 @@ describe('SimulationService', () => {
     for (let i = 0; i < 600; ++i) service.step(1 / 60);
     expect(service.state().speedKmh).toBe(0);
 
-    service.newRun();
+    service.newRun({ randomize: false });
     expect(service.state().frontMeters).toBe(start);
   });
 
   it('opens the exit signal with the automatic dispatcher', () => {
     const service = TestBed.inject(SimulationService);
-    service.newRun();
+    service.newRun({ randomize: false });
     const state = service.state();
     expect(state.route).toBe('A1 → liin');
     expect(state.nextSignal?.name).toBe('A1');
@@ -35,7 +35,7 @@ describe('SimulationService', () => {
 
   it('stops the train before a red signal when the driver does not', () => {
     const service = TestBed.inject(SimulationService);
-    service.newRun();
+    service.newRun({ randomize: false });
     service.toggleAutomaticDispatcher();
     expect(service.cancelRoute()).toBe(true);
     expect(service.state().nextSignal?.aspect).toBe(SignalAspect.Red);
@@ -58,9 +58,9 @@ describe('SimulationService', () => {
   // before the red barrier signal - no SPAD, no collision.
   it('stops the train before the crossing when a car is stuck on it', () => {
     const service = TestBed.inject(SimulationService);
-    service.newRun();
+    service.newRun({ randomize: false });
     service.blockLevelCrossing(1e6);
-    const crossing = service.levelCrossing;
+    const crossing = service.run.levelCrossing;
     let sawRed = false;
     for (let frame = 0; frame < 60 * 300; ++frame) {
       const state = service.state();
