@@ -111,6 +111,8 @@ export interface CarParts {
   /** The leading nose as seen from outside, and as the driver sees its inside from the cab. */
   frontNose?: GeometryBuilder;
   frontNoseFromCab?: GeometryBuilder;
+  /** The window band, lit from inside at night. */
+  windows: GeometryBuilder;
   /** Each sliding plug door leaf with its window, built apart so it can open. */
   doorLeaves: DoorLeafParts[];
 }
@@ -176,8 +178,9 @@ export function buildCar(car: number, lengthMeters: number): CarParts {
     [length, RoofCrownHeight, HalfWidth * 2 - RoofCrownInset],
     Colors.roof,
   );
-  // Glazing: the continuous window band.
-  body.box(
+  // Glazing: the continuous window band (built apart: it glows when the saloon lights are on).
+  const windows = new GeometryBuilder();
+  windows.box(
     [center, (WindowBottom + WindowTop) / 2, 0],
     [length, WindowTop - WindowBottom, HalfWidth * 2 - GlassBandInset],
     Colors.glass,
@@ -342,7 +345,7 @@ export function buildCar(car: number, lengthMeters: number): CarParts {
   }
 
   // Cab noses: the leading end shows white headlights, the trailing end red tail lights.
-  const parts: CarParts = { body, dieselRoof, doorLeaves };
+  const parts: CarParts = { body, dieselRoof, doorLeaves, windows };
   if (car === 0) buildNose(body, 0, -1, false, true);
   if (car === CarCount - 1) {
     parts.frontNose = new GeometryBuilder();

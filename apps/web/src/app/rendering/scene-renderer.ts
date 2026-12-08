@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Track } from '@raudtee/simulation';
 import { Atmosphere } from './atmosphere';
+import { darkness } from './daylight';
 import { buildBufferStops } from './buffer-stop';
 import { CameraController } from './camera-controller';
 import { buildCatenary } from './catenary-mesh';
@@ -13,6 +14,7 @@ import { PrecipitationLayer } from './precipitation';
 import { Frame, SceneLayer, SceneView } from './scene-view';
 import { SignMeshes } from './sign-mesh';
 import { SignalMeshes } from './signal-mesh';
+import { SurfaceWeather } from './surface-weather';
 import { buildStationBuildings } from './station-buildings';
 import { buildPlatforms, TrackMeshes } from './track-mesh';
 import { TrainLights } from './train-lights';
@@ -52,6 +54,9 @@ class Trains implements SceneLayer {
     this.player.update(view.playerTrain, view.playerPath, view.track);
     this.traffic.update(view.trafficTrain, view.trafficPath, view.track, view.trafficTrainActive);
     this.player.setDoors(view.doors.side, view.doors.openFraction);
+    const lights = darkness(view.hourOfDay, view.weather);
+    this.player.setInteriorLight(lights);
+    this.traffic.setInteriorLight(lights);
     this.player.setCabView(cabView);
     this.player.updateCab(view);
   }
@@ -111,6 +116,7 @@ export class SceneRenderer {
     const crossing = new CrossingMeshes(track, view.levelCrossing);
     this.layers = [
       atmosphere,
+      new SurfaceWeather(),
       {
         group: landscape.group,
         update: ({ camera }) => landscape.update(camera.position.x, Math.min(atmosphere.fog.far, LandViewMeters)),

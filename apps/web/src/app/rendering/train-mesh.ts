@@ -34,6 +34,12 @@ const Panto = {
 const PantographFrame = 0x373a3c;
 const ContactStrip = 0x282a2c;
 const Insulator = [200, 200, 195] as const;
+/** The saloon lighting seen through the windows at night, and the light over the driver's desk. */
+const SaloonLight = 0xffd9a8;
+const SaloonGlow = 0.6;
+const DeskLightIntensity = 1.2;
+const CabLightFromFront = 2.6;
+const CabLightHeight = 2.4;
 
 /** Where the pantograph head is, in metres along the train from its rear and above the rail top. */
 export function pantographHead(train: Train): { alongFromRear: number; y: number } {
@@ -65,6 +71,10 @@ export class TrainMesh {
   /** The driver's desk, only in the player's train. */
   private readonly cab: CabInterior | null = null;
   private readonly doors: { mesh: THREE.Object3D; side: number; slide: number }[] = [];
+  /** The window band: lit from inside (warm) as it gets dark. */
+  private readonly windows = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: SaloonLight, emissiveIntensity: 0 });
+  /** The driver's desk light, on in the dark. */
+  private readonly deskLight = new THREE.PointLight(0xffe2b8, 0, 3.5, 1.5);
 
   constructor(
     private readonly lengthMeters: number,
@@ -89,6 +99,9 @@ export class TrainMesh {
         return built;
       };
       keep(parts.body);
+      const glazing = parts.windows.build(this.windows, glow);
+      glazing.traverse((o) => o instanceof THREE.Mesh && this.disposables.push(o.geometry));
+      inner.add(glazing);
       for (const leaf of parts.doorLeaves) this.doors.push({ mesh: keep(leaf.builder), side: leaf.side, slide: leaf.slide });
       this.dieselParts.push(keep(parts.dieselRoof));
       if (parts.frontNose) frontNose = keep(parts.frontNose);
@@ -97,6 +110,8 @@ export class TrainMesh {
       if (car === CarCount - 1 && withCab) {
         this.cab = new CabInterior(lengthMeters, lit, glow);
         this.cab.group.visible = false;
+        this.deskLight.position.set(lengthMeters - CabLightFromFront, CabLightHeight, 0);
+        this.cab.group.add(this.deskLight);
         inner.add(this.cab.group);
       }
       carGroup.add(inner);
@@ -171,7 +186,14 @@ export class TrainMesh {
     }
   }
 
+  /** The saloon and cab lights, 0 off .. 1 fully on (by how dark it is). */
+  setInteriorLight(level: number): void {
+    this.windows.emissiveIntensity = SaloonGlow * level;
+    this.deskLight.intensity = DeskLightIntensity * level;
+  }
+
   dispose(): void {
+    this.windows.dispose();
     this.disposables.forEach((d) => d.dispose());
     this.cab?.dispose();
   }
