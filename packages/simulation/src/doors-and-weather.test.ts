@@ -36,6 +36,25 @@ describe('doors and passengers', () => {
     expect(simulation.driverRecord.passengersLeftBehind).toBe(0);
   });
 
+  it('are counted one by one, and the train announces the next stop after leaving', () => {
+    const simulation = new RailwaySimulation();
+    const { passengers, passengerInfo } = simulation;
+    simulation.toggleDoors();
+    run(simulation, 40);
+    expect(passengers.boardedTotal).toBe(passengers.onBoard);
+    expect(passengers.alightedTotal).toBe(0);
+    simulation.toggleDoors();
+    run(simulation, 5);
+    expect(simulation.announcement).toBeNull();
+    const before = passengerInfo.count;
+    run(simulation, 70); // wait for the departure time
+    for (let t = 0; t < 30 && passengerInfo.count === before; t += 0.1) run(simulation, 0.1, C.MaxTractionNotch);
+    expect(passengerInfo.count).toBe(before + 1);
+    expect(simulation.announcement).toBe(`Järgmine peatus: ${simulation.timetable.stops[1].name}.`);
+    run(simulation, 15);
+    expect(simulation.announcement).toBeNull();
+  });
+
   it('stay shut away from a platform and while moving; leaving without opening them is a mistake', () => {
     const simulation = new RailwaySimulation();
     run(simulation, 10, C.MaxTractionNotch);

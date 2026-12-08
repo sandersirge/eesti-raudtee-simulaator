@@ -39,6 +39,9 @@ import { RunState } from '../simulation/simulation.service';
     @if (s.horn) {
       <div class="alert info">VILE</div>
     }
+    @if (s.announcement) {
+      <div class="alert announcement">Teadaanne: {{ s.announcement }}</div>
+    }
     @if (s.message) {
       <div class="alert message">{{ s.message }}</div>
     }
@@ -49,6 +52,7 @@ import { RunState } from '../simulation/simulation.service';
     .danger { background: #b3221c; }
     .warning { background: #c98a0a; }
     .info { background: rgb(30 60 110 / 90%); }
+    .announcement { background: rgb(20 90 70 / 90%); font-weight: 400; }
     .message { background: rgb(16 21 26 / 85%); color: #e8ecef; font-weight: 400; }
   `,
 })

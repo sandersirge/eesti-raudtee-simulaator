@@ -3,9 +3,6 @@ import { SceneRenderer } from '../rendering/scene-renderer';
 import { SimulationService } from '../simulation/simulation.service';
 import { HornButtons } from './key-bindings';
 
-/** Longest frame the sounds are advanced by (after a pause in a background tab). */
-const MaxSoundStepSeconds = 0.1;
-
 /**
  * The frame loop: steps the run, follows a new run into the view and the sounds, and draws. Owns
  * the renderer and keeps it sized to the canvas.
@@ -49,7 +46,7 @@ export class GameLoop {
       this.renderer.setRun(simulation.run);
       this.sounds.newRun(simulation.run);
     }
-    this.sounds.update(simulation.run, this.horns.high, this.horns.low, Math.min(deltaSeconds, MaxSoundStepSeconds));
+    this.sounds.update(simulation.run, this.horns.high, this.horns.low);
     this.renderer.render();
     this.frame = requestAnimationFrame(this.tick);
   };

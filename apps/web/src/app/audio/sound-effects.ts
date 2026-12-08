@@ -7,23 +7,32 @@ const TwoPi = Math.PI * 2;
 /** Short fades at buffer ends against clicks. */
 const EdgeFadeSeconds = 0.005;
 
-// Two-tone horn, one button per tone as in an Estonian cab, tuned to a recording of a 2237 cab
-// horn: the high tone (H) nearly pure at 693 Hz, the low tone (J) a buzzy 373 Hz, louder.
+// Two-tone horn, one button per tone as in an Estonian cab. The recordings horn_high and
+// horn_low (public/sounds) are used; until they load, tones generated after them: the high tone
+// (H) nearly pure at 693 Hz, the low tone (J) a buzzy 373 Hz and louder. Either way the button
+// clicks, the valve opens a moment later, the tone swells and, when the button is let go, dies
+// away.
 const HornHighHz = 693;
 const HornHighOvertones = [1, 0.03, 0, 0.02];
+const HornHighLevel = 0.3;
 const HornLowHz = 373;
 const HornLowOvertones = [1, 0.4, 0.1, 0.045, 0.025, 0.05, 0.025, 0, 0.05];
-const HornHighVolume = 30;
-const HornLowVolume = 100;
-// Like an air horn: the valve opens a moment after the button is pressed, the tone swells
-// quickly and dies away more slowly when the button is let go.
+const HornLowLevel = 0.9;
+const HornVolume = 100;
 const HornValveDelaySeconds = 0.12;
 const HornAttackSeconds = 0.08;
 const HornReleaseSeconds = 0.35;
+/** Where the steady part of each recording loops, and where its recorded release begins. */
+const HornRecordings = {
+  horn_high: { loopStart: 0.5150113, loopEnd: 0.9145578, releaseAt: 0.935 },
+  horn_low: { loopStart: 0.3499773, loopEnd: 0.4408844, releaseAt: 0.445 },
+} as const;
+/** Letting go: the held tone hands over to the release this fast. */
+const HornHandOverSeconds = 0.025;
 const ClickSeconds = 0.035;
 const ClickHz = 2400;
 const ClickDecayPerSecond = 160;
-const ClickVolume = 45;
+const ClickLevel = 0.45;
 // The level crossing bell: about two strokes a second while the crossing warns, louder nearer.
 const BellStrokeSeconds = 0.5;
 const BellHz = 1180;
@@ -73,7 +82,7 @@ const RumblePitchAtStandstill = 0.6;
 const RumblePitchPerKmh = 0.006;
 
 /** Recordings in public/sounds that replace generated sounds (see public/sounds/README.md). */
-const Recordings = ['crossing_bell'] as const;
+const Recordings = ['crossing_bell', 'horn_high', 'horn_low'] as const;
 
 const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high);
 
@@ -110,13 +119,88 @@ function synthesise(context: BaseAudioContext, seconds: number, wave: (t: number
   return buffer;
 }
 
+/** A horn tone ready to play: the button click and the tone, its steady part looped while held. */
+interface HornSample {
+  buffer: AudioBuffer;
+  loopStart: number;
+  loopEnd: number;
+  /** Where the tone dies away (played when the button is let go). */
+  releaseAt: number;
+}
+
+/** A horn tone generated in code, laid out as a recording is. */
+function generatedHorn(context: BaseAudioContext, hz: number, overtones: readonly number[], level: number): HornSample {
+  const click = noiseSource(4242);
+  const loopStart = HornValveDelaySeconds + HornAttackSeconds;
+  const loopEnd = loopStart + 1; // a whole number of cycles at these frequencies
+  const seconds = loopEnd + HornReleaseSeconds * 2;
+  const buffer = synthesise(context, seconds, (t) => {
+    const button = t < ClickSeconds ? ClickLevel * Math.exp(-ClickDecayPerSecond * t) * (0.5 * click.next() + 0.6 * Math.sin(TwoPi * ClickHz * t)) : 0;
+    if (t < HornValveDelaySeconds) return button;
+    const swell = Math.min((t - HornValveDelaySeconds) / HornAttackSeconds, 1);
+    const fade = t > loopEnd ? Math.exp((-3 * (t - loopEnd)) / HornReleaseSeconds) * edges(t, seconds, 0.02) : 1;
+    return button + level * swell * fade * harmonics(t, hz, overtones, 1);
+  });
+  return { buffer, loopStart, loopEnd, releaseAt: loopEnd };
+}
+
+/**
+ * One horn tone: pressing its button plays the click and the tone and holds the steady part for
+ * as long as the button is held; letting go hands over to the tone dying away.
+ */
+class HornVoice {
+  private held: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private dying: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
+
+  constructor(
+    private readonly context: AudioContext,
+    public sample: HornSample,
+  ) {}
+
+  press(): void {
+    this.stop();
+    this.held = this.start(0, 1);
+    this.held.source.loop = true;
+    this.held.source.loopStart = this.sample.loopStart;
+    this.held.source.loopEnd = this.sample.loopEnd;
+  }
+
+  release(): void {
+    const held = this.held;
+    if (!held) return;
+    this.held = null;
+    const now = this.context.currentTime;
+    held.gain.gain.setValueAtTime(held.gain.gain.value, now);
+    held.gain.gain.linearRampToValueAtTime(0, now + HornHandOverSeconds);
+    held.source.stop(now + HornHandOverSeconds);
+    this.dying?.source.stop();
+    this.dying = this.start(this.sample.releaseAt, 0);
+    this.dying.gain.gain.linearRampToValueAtTime(HornVolume / 100, now + HornHandOverSeconds);
+  }
+
+  stop(): void {
+    for (const voice of [this.held, this.dying]) voice?.source.stop();
+    this.held = this.dying = null;
+  }
+
+  private start(offset: number, level: number): { source: AudioBufferSourceNode; gain: GainNode } {
+    const source = this.context.createBufferSource();
+    source.buffer = this.sample.buffer;
+    const gain = this.context.createGain();
+    gain.gain.setValueAtTime((HornVolume / 100) * level, this.context.currentTime);
+    source.connect(gain).connect(this.context.destination);
+    source.onended = () => gain.disconnect();
+    source.start(0, offset);
+    return { source, gain };
+  }
+}
+
 /** The sounds as generated in code (C++ SoundEffects constructor). */
 function generateBuffers(context: BaseAudioContext) {
   const hiss = noiseSource(12345);
   let hissFiltered = 0;
   const rumble = noiseSource(777);
   let rumbleLow = 0;
-  const click = noiseSource(4242);
   const arc = noiseSource(9001);
   let pop = 0;
   const spark = noiseSource(31337);
@@ -127,9 +211,6 @@ function generateBuffers(context: BaseAudioContext) {
   const sand = noiseSource(8080);
   let sandLow = 0;
   return {
-    // Horn tones: one second each, whole cycles, so they loop cleanly.
-    horn: synthesise(context, 1, (t) => harmonics(t, HornHighHz, HornHighOvertones, 0.9)),
-    hornLow: synthesise(context, 1, (t) => harmonics(t, HornLowHz, HornLowOvertones, 0.9)),
     // A bell stroke: a struck tone with its inharmonic overtones, dying away.
     bell: synthesise(context, BellStrokeSeconds, (t) => {
       const tone = Math.sin(TwoPi * BellHz * t) + 0.5 * Math.sin(TwoPi * BellHz * 2.76 * t) + 0.25 * Math.sin(TwoPi * BellHz * 5.4 * t);
@@ -162,8 +243,6 @@ function generateBuffers(context: BaseAudioContext) {
       rumbleLow += 0.06 * (rumble.next() - rumbleLow);
       return 3 * rumbleLow * edges(t, 2, 0.02);
     }),
-    // The horn button: a short mechanical click, on press and on release.
-    click: synthesise(context, ClickSeconds, (t) => Math.exp(-ClickDecayPerSecond * t) * (0.5 * click.next() + 0.6 * Math.sin(TwoPi * ClickHz * t))),
     // The arc: a loud crack, then random pops over a mains buzz, the whole dying away.
     arc: synthesise(context, ArcSeconds, (t) => {
       const decay = Math.exp(-ArcDecayPerSecond * t);
@@ -192,6 +271,16 @@ function generateBuffers(context: BaseAudioContext) {
       const n = sand.next();
       sandLow += 0.3 * (n - sandLow);
       return 0.8 * (n - sandLow) * (0.85 + 0.15 * Math.sin(TwoPi * 3 * t)) * edges(t, 1, 0.02);
+    }),
+    // The chime before an announcement: two soft struck tones, high then low ("ding-dong").
+    chime: synthesise(context, ChimeSeconds, (t) => {
+      const note = (hz: number, start: number) => {
+        const local = t - start;
+        if (local < 0) return 0;
+        const tone = Math.sin(TwoPi * hz * local) + 0.3 * Math.sin(TwoPi * 2 * hz * local) + 0.1 * Math.sin(TwoPi * 3 * hz * local);
+        return Math.min(local / 0.004, 1) * Math.exp(-2.6 * local) * tone;
+      };
+      return 0.45 * (note(ChimeHighHz, 0) + note(ChimeLowHz, ChimeGapSeconds)) * edges(t, ChimeSeconds, 0.05);
     }),
     // The clunk: a dull knock, a low tone and a short click.
     clunk: synthesise(
@@ -246,6 +335,12 @@ const DoorWarningVolume = 40;
 const DoorWarningPitch = 1.35;
 const DoorLockVolume = 35;
 const DoorLockPitch = 1.6;
+/** The announcement chime. */
+const ChimeHighHz = 784; // G5
+const ChimeLowHz = 622; // D#5
+const ChimeGapSeconds = 0.55;
+const ChimeSeconds = 1.9;
+const ChimeVolume = 30;
 /** The sanders blowing. */
 const SandVolume = 18;
 
@@ -259,13 +354,10 @@ const SandVolume = 18;
 export class SoundEffects {
   private context: AudioContext | null = null;
   private buffers: Buffers | null = null;
-  private loops: Record<'horn' | 'hornLow' | 'bell' | 'alarm' | 'motor' | 'rumble' | 'sand', LoopingSound> | null = null;
+  private loops: Record<'bell' | 'alarm' | 'motor' | 'rumble' | 'sand', LoopingSound> | null = null;
+  private horns: { high: HornVoice; low: HornVoice } | null = null;
   private oneShots: Partial<Record<BufferName, AudioBufferSourceNode>> = {};
 
-  private hornLevel = 0;
-  private lowHornLevel = 0;
-  private highHeldSeconds = 0;
-  private lowHeldSeconds = 0;
   private lastCabAspect = CabAspect.White;
   private lastEmergency = false;
   private lastArcAge = Infinity;
@@ -276,6 +368,7 @@ export class SoundEffects {
   private lastHighHorn = false;
   private lastLowHorn = false;
   private lastDoors = DoorState.Closed;
+  private lastAnnouncements = 0;
 
   /** Starts the sound on the first key press or click (browsers allow no sound before one). */
   unlock(): void {
@@ -288,13 +381,15 @@ export class SoundEffects {
     const buffers = generateBuffers(context);
     this.buffers = buffers;
     this.loops = {
-      horn: new LoopingSound(context, () => buffers.horn),
-      hornLow: new LoopingSound(context, () => buffers.hornLow),
       bell: new LoopingSound(context, () => buffers.bell),
       alarm: new LoopingSound(context, () => buffers.alarm),
       motor: new LoopingSound(context, () => buffers.motor),
       rumble: new LoopingSound(context, () => buffers.rumble),
       sand: new LoopingSound(context, () => buffers.sand),
+    };
+    this.horns = {
+      high: new HornVoice(context, generatedHorn(context, HornHighHz, HornHighOvertones, HornHighLevel)),
+      low: new HornVoice(context, generatedHorn(context, HornLowHz, HornLowOvertones, HornLowLevel)),
     };
     for (const name of Recordings) void this.loadRecording(name);
   }
@@ -309,26 +404,20 @@ export class SoundEffects {
   }
 
   /** Once per frame, with the horn buttons the driver holds (high and low tone). */
-  update(run: RailwaySimulation, highHorn: boolean, lowHorn: boolean, deltaSeconds: number): void {
+  update(run: RailwaySimulation, highHorn: boolean, lowHorn: boolean): void {
     const loops = this.loops;
     if (!loops) {
       this.remember(run);
       return;
     }
-    // Horn button clicks, then the horn tones, faded in and out.
-    if (highHorn !== this.lastHighHorn || lowHorn !== this.lastLowHorn) this.play('click', ClickVolume);
+    // The horn buttons: each press clicks and sounds its tone, held until the button is let go.
+    const horns = this.horns;
+    if (horns) {
+      if (highHorn !== this.lastHighHorn) (highHorn ? horns.high.press() : horns.high.release());
+      if (lowHorn !== this.lastLowHorn) (lowHorn ? horns.low.press() : horns.low.release());
+    }
     this.lastHighHorn = highHorn;
     this.lastLowHorn = lowHorn;
-    // Each tone sounds once its button has been held for the valve delay.
-    const envelope = (held: boolean, heldSeconds: number, level: number): [number, number] => {
-      const seconds = held ? heldSeconds + deltaSeconds : 0;
-      const next = seconds >= HornValveDelaySeconds ? Math.min(1, level + deltaSeconds / HornAttackSeconds) : Math.max(0, level - deltaSeconds / HornReleaseSeconds);
-      return [seconds, next];
-    };
-    [this.highHeldSeconds, this.hornLevel] = envelope(highHorn, this.highHeldSeconds, this.hornLevel);
-    [this.lowHeldSeconds, this.lowHornLevel] = envelope(lowHorn, this.lowHeldSeconds, this.lowHornLevel);
-    loops.horn.set(this.hornLevel > 0, HornHighVolume * this.hornLevel);
-    loops.hornLow.set(this.lowHornLevel > 0, HornLowVolume * this.lowHornLevel);
 
     // The crossing bell while the crossing warns, by distance from the cab.
     const train = run.playerTrain;
@@ -370,6 +459,8 @@ export class SoundEffects {
       if (doors === DoorState.Closing) this.play('alert', DoorWarningVolume, DoorWarningPitch);
       if (doors === DoorState.Closed) this.play('clunk', DoorLockVolume, DoorLockPitch);
     }
+    // The chime before the train's announcement to the passengers.
+    if (run.passengerInfo.count !== this.lastAnnouncements) this.play('chime', ChimeVolume);
     this.remember(run);
   }
 
@@ -387,6 +478,7 @@ export class SoundEffects {
     this.lastPantographRaised = run.playerTrain.pantographRaised;
     this.lastPantographHeight = run.playerTrain.pantographHeight;
     this.lastDoors = run.doors.state;
+    this.lastAnnouncements = run.passengerInfo.count;
   }
 
   /** Plays a sound once; playing it again restarts it, as an SFML sound does. */
@@ -416,6 +508,10 @@ export class SoundEffects {
       const response = await fetch(`sounds/${name}.ogg`);
       if (!response.ok) return;
       const buffer = await context.decodeAudioData(await response.arrayBuffer());
+      if ((name === 'horn_high' || name === 'horn_low') && this.horns) {
+        const voice = name === 'horn_high' ? this.horns.high : this.horns.low;
+        voice.sample = { buffer, ...HornRecordings[name] };
+      }
       if (name === 'crossing_bell') {
         this.buffers.bell = buffer;
         // A bell already ringing picks the recording up at its next start.

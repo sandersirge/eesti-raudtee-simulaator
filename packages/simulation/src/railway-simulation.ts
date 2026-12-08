@@ -29,6 +29,7 @@ import { CrossingPhase, CrossingTrain, LevelCrossing } from './level-crossing';
 import { LinesideDisplay } from './lineside-display';
 import { PantographSparks } from './pantograph-sparks';
 import { advancePath, covers, distanceAhead, limitToClosedEnd, nextSignalIndex, routeFrom } from './rail-network';
+import { PassengerInfo } from './passenger-info';
 import { drawLeafPatches, LeafGripShare, LeafPatch, leafShare } from './rail-leaves';
 import { Random } from './random';
 import { SignalAspect, SignalType } from './signal';
@@ -108,6 +109,8 @@ export class RailwaySimulation {
   /** The passenger doors of the player's train. */
   readonly doors = new TrainDoors();
   readonly passengers: Passengers;
+  /** The train's automatic announcements to the passengers. */
+  readonly passengerInfo: PassengerInfo;
   readonly scenario: Scenario;
   readonly speedRestrictions: SpeedRestriction[] = [];
   /** Stretches with autumn leaves on the rail (random runs in the leaf-fall season). */
@@ -157,6 +160,7 @@ export class RailwaySimulation {
     this.timetableValue = new Timetable(this.track, this.playerTrain.direction);
     this.passengers = new Passengers(this.timetableValue.stops, seed);
     this.passengers.arriveAt(0); // the train starts at the origin's platform
+    this.passengerInfo = new PassengerInfo(this.timetableValue.stops);
     this.traffic.spawn();
 
     const signs = [...this.track.signs];
@@ -338,6 +342,11 @@ export class RailwaySimulation {
   }
 
   /** The headlights on full beam (dipped otherwise; full beam dazzles at stations and crossings). */
+  /** The announcement to the passengers being made now, if any. */
+  get announcement(): string | null {
+    return this.passengerInfo.text(this.timeSeconds);
+  }
+
   get leafPatches(): readonly LeafPatch[] {
     return this.leafPatchesValue;
   }
@@ -694,7 +703,10 @@ export class RailwaySimulation {
     const stopIndex = timetable.currentStop;
     const stop = timetable.stops[stopIndex];
     const event = timetable.update(this.timeSeconds, train.frontPositionMeters, train.speedKmh);
-    if (event === StopEvent.Departed || event === StopEvent.DepartedEarly) this.leaveStop();
+    if (event === StopEvent.Departed || event === StopEvent.DepartedEarly) {
+      this.leaveStop();
+      this.passengerInfo.departed(stopIndex, this.timeSeconds);
+    }
     switch (event) {
       case StopEvent.DepartedEarly:
         this.say(`Väljumine enne graafikut (${clockText(stop.departureSeconds ?? 0, false, this.startClockValue)})!`);
@@ -704,6 +716,7 @@ export class RailwaySimulation {
         break;
       case StopEvent.Arrived:
         this.passengers.arriveAt(stopIndex);
+        this.passengerInfo.arrived(stopIndex, this.timeSeconds);
         if (stop.departureSeconds !== null)
           this.say(
             `${stop.name}: väljumine ${clockText(stop.departureSeconds, false, this.startClockValue)}, hilinemine ${delayText(timetable.delaySeconds(this.timeSeconds))}`,

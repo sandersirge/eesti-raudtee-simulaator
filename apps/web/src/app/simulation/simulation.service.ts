@@ -81,6 +81,8 @@ export interface RunState {
   /** Sand is going under the wheels; how full the sandboxes are (0-1). */
   sanding: boolean;
   sandLeft: number;
+  /** The train's announcement to the passengers, while it is being made. */
+  announcement: string | null;
   highBeam: boolean;
   /** The time of day, hours 0-24. */
   hour: number;
@@ -310,6 +312,7 @@ export class SimulationService {
       wheelSlip: sim.wheelSlip,
       sanding: sim.sanding,
       sandLeft: sim.sandLeft,
+      announcement: sim.announcement,
       highBeam: sim.highBeam,
       hour: sim.hourOfDay,
       timeSeconds: sim.simulationTimeSeconds,
@@ -366,6 +369,7 @@ export class SimulationService {
       wheelSlip: false,
       sanding: false,
       sandLeft: 1,
+      announcement: null,
       highBeam: false,
       hour: 12,
       timeSeconds: 0,

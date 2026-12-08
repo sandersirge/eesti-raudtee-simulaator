@@ -83,6 +83,8 @@ export class Passengers {
   /** Did the doors open at the stop the train stands at? */
   private servedValue = false;
   private readonly alightingShares: number[];
+  private alightedValue = 0;
+  private boardedValue = 0;
 
   constructor(
     private readonly stops: readonly TimetableStop[],
@@ -118,6 +120,13 @@ export class Passengers {
   }
   get served(): boolean {
     return this.servedValue;
+  }
+  /** All who got off and on during the run, counted one by one (the view walks them). */
+  get alightedTotal(): number {
+    return this.alightedValue;
+  }
+  get boardedTotal(): number {
+    return this.boardedValue;
   }
   /** Everyone got off and on. */
   get exchangeDone(): boolean {
@@ -155,9 +164,11 @@ export class Passengers {
       if (this.alighting > 0) {
         --this.alighting;
         --this.onBoardValue;
+        ++this.alightedValue;
       } else {
         --this.boarding;
         ++this.onBoardValue;
+        ++this.boardedValue;
       }
     }
     if (this.alighting === 0 && this.boarding === 0) this.flow = 0;
