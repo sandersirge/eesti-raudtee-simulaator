@@ -8,9 +8,12 @@ import {
   Direction,
   DispatcherDelayMaxSeconds,
   DispatcherDelayMinSeconds,
+  DriverDuties,
   EmergencyBrakeNotch,
+  inNeutralSection,
   Interlocking,
   layout,
+  LevelCrossing,
   LineSpeedKmh,
   LinesideDisplay,
   MaxStepSeconds,
@@ -41,6 +44,17 @@ export interface NextSignal {
   distanceMeters: number;
 }
 
+/** The level crossing as the view and the panels need it. */
+export interface CrossingState {
+  /** 0 = barriers up, 1 = down. */
+  barrierLowered: number;
+  /** Road lights flashing and the bell ringing. */
+  warningActive: boolean;
+  barrierSignalRed: boolean;
+  /** A car stands on the road. */
+  obstacle: boolean;
+}
+
 /** A snapshot of the run for the view and the panels. */
 export interface RunState {
   frontMeters: number;
@@ -53,6 +67,14 @@ export interface RunState {
   route: string | null;
   automaticDispatcher: boolean;
   message: string;
+  crossing: CrossingState;
+  horn: boolean;
+  airGapLit: boolean;
+  missedWhistles: number;
+  airGapViolations: number;
+  neutralSectionViolations: number;
+  /** The train ran into something (a buffer stop at speed, the car on the crossing). */
+  collided: boolean;
 }
 
 /**
@@ -74,6 +96,9 @@ export class SimulationService {
   readonly lineside = new LinesideDisplay();
   private interlockingValue = new Interlocking(this.track);
   private readonly protection = new TrainProtection();
+  private crossingValue = this.newCrossing();
+  private duties = new DriverDuties();
+  private collided = false;
   private readonly sectionOccupied: boolean[] = this.track.sections.map(() => false);
   private train = this.newTrain();
   /** Segments the player's train covers, in travel order; the last one holds the front. */
@@ -101,6 +126,14 @@ export class SimulationService {
     return this.interlockingValue;
   }
 
+  get levelCrossing(): LevelCrossing {
+    return this.crossingValue;
+  }
+
+  get driverDuties(): DriverDuties {
+    return this.duties;
+  }
+
   newRun(): void {
     this.train = this.newTrain();
     this.turnouts.fill(false);
@@ -109,6 +142,9 @@ export class SimulationService {
     this.messageUntil = 0;
     this.tractionNotch.set(0);
     this.brakeNotch.set(0);
+    this.crossingValue = this.newCrossing();
+    this.duties = new DriverDuties();
+    this.collided = false;
     this.restartSignalling();
     this.say('Näidisjaam tee 1 → Metsaküla');
     this.publish();
@@ -141,6 +177,21 @@ export class SimulationService {
   togglePantograph(): void {
     this.train.setPantographRaised(!this.train.pantographRaised);
     this.say(this.train.pantographRaised ? 'Vooluvõttur tõuseb.' : 'Vooluvõttur langeb.');
+  }
+
+  /** The horn, held down (whistle boards must be answered with it). */
+  setHorn(on: boolean): void {
+    this.duties.setHorn(on);
+  }
+
+  /** Debug aid: switches the air gap indicator ("vooluvõtturi allalaskmine") on or off. */
+  setAirGapLit(lit: boolean): void {
+    this.duties.airGapLit = lit;
+  }
+
+  /** Debug aid: a car stalls on the level crossing for `seconds`. */
+  blockLevelCrossing(seconds: number): void {
+    this.crossingValue.blockFor(seconds);
   }
 
   /** The vigilance button (valvsusnupp). */
@@ -228,6 +279,7 @@ export class SimulationService {
     const delta = Math.min(Math.max(deltaSeconds, 0), MaxStepSeconds);
     this.timeSeconds += delta;
     this.dispatch(delta);
+    this.updateLevelCrossing(delta);
     this.refreshSignals();
 
     const train = this.train;
@@ -236,17 +288,47 @@ export class SimulationService {
       tractionNotch: this.tractionNotch(),
       brakeNotch: this.brakeNotch(),
     });
+    if (train.electric && inNeutralSection(train.pantographPositionMeters)) applied.tractionNotch = 0; // no power in the dead section
     const oldPosition = train.frontPositionMeters;
     const speedBefore = train.speedKmh;
     const wanted = train.update(delta, applied);
-    const nextPosition = this.limitToClosedEnd(oldPosition, wanted, direction);
+    let nextPosition = this.limitToClosedEnd(oldPosition, wanted, direction);
     if (wanted - (nextPosition - oldPosition) * direction > ChainageToleranceMeters) {
       train.stop(); // buffer stop
       if (speedBefore > BufferStopImpactKmh) {
         this.say('PUHVERPIIRDESSE SÕIDETUD!');
         this.protection.forceEmergencyBrake();
+        this.collided = true;
       }
     }
+
+    // Level crossing: passing its red barrier signal is a SPAD; reaching the road while a car
+    // stands on it is a collision.
+    const crossing = this.crossingValue;
+    const reaches = (x: number) => (x - oldPosition) * direction > 0 && (x - nextPosition) * direction <= 0;
+    for (const point of crossing.stopPoints())
+      if (point.direction === direction && reaches(point.x)) {
+        this.protection.signalPassedAtDanger();
+        this.say('TÕKKEFOORI PUNASE TULE MÖÖDASÕIT!');
+      }
+    if (crossing.obstacle && reaches(crossing.x)) {
+      nextPosition = crossing.x;
+      this.collided = train.speedKmh > MovingSpeedKmh;
+      train.stop();
+      this.protection.forceEmergencyBrake();
+      crossing.clearObstacle();
+      this.say('KOKKUPÕRE AUTOGA ÜLESÕIDUL!');
+    }
+
+    for (const message of this.duties.update(
+      oldPosition,
+      nextPosition,
+      train,
+      this.track.signs,
+      this.tractionNotch(),
+      this.timeSeconds,
+    ))
+      this.say(message.text, message.seconds || StatusMessageSeconds);
     train.setPositionMeters(nextPosition);
     this.advancePath(nextPosition, train.rearPositionMeters, direction);
     this.protection.trainMoved(oldPosition, nextPosition, this.pathValue, this.track, this.signalling, direction);
@@ -257,6 +339,28 @@ export class SimulationService {
     this.refreshSignals();
     this.lineside.update(delta, this.timeSeconds, this.track, this.interlockingValue, this.signalling.states, this.turnouts);
     this.publish();
+  }
+
+  private newCrossing(): LevelCrossing {
+    return new LevelCrossing(
+      layout.LevelCrossingMeters,
+      layout.BarrierSignalBeforeCrossingMeters,
+      layout.BarrierWarningSignalMeters,
+    );
+  }
+
+  private updateLevelCrossing(delta: number): void {
+    const train = this.train;
+    const crossing = this.crossingValue;
+    const wasRed = crossing.barrierSignalRed;
+    crossing.update(delta, [
+      { front: train.frontPositionMeters, rear: train.rearPositionMeters, direction: train.direction },
+    ]);
+    // Tell the driver why the speed drops (as the dispatcher would over the radio).
+    if (crossing.barrierSignalRed && !wasRed)
+      this.say('Ülesõidu tõkkefoorid punased: takistus ülesõidul!', layout.CrossingMessageSeconds);
+    else if (!crossing.barrierSignalRed && wasRed) this.say('Ülesõit vaba, tõkkefoorid kustunud.');
+    this.protection.setStopPoints(crossing.stopPoints());
   }
 
   private newTrain(): Train {
@@ -416,7 +520,24 @@ export class SimulationService {
       route: route === NoId ? null : this.track.routes[route].name,
       automaticDispatcher: this.automaticDispatcher,
       message: this.timeSeconds < this.messageUntil ? this.message : '',
+      crossing: this.crossingState(),
+      horn: this.duties.horn,
+      airGapLit: this.duties.airGapLit,
+      missedWhistles: this.duties.missedWhistles,
+      airGapViolations: this.duties.airGapViolations,
+      neutralSectionViolations: this.duties.neutralSectionViolations,
+      collided: this.collided,
     });
+  }
+
+  private crossingState(): CrossingState {
+    const crossing = this.crossingValue;
+    return {
+      barrierLowered: crossing.barrierLowered,
+      warningActive: crossing.warningActive,
+      barrierSignalRed: crossing.barrierSignalRed,
+      obstacle: crossing.obstacle,
+    };
   }
 
   private snapshotPlaceholder(): RunState {
@@ -430,6 +551,13 @@ export class SimulationService {
       route: null,
       automaticDispatcher: true,
       message: '',
+      crossing: { barrierLowered: 0, warningActive: false, barrierSignalRed: false, obstacle: false },
+      horn: false,
+      airGapLit: false,
+      missedWhistles: 0,
+      airGapViolations: 0,
+      neutralSectionViolations: 0,
+      collided: false,
     };
   }
 }

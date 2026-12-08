@@ -1,7 +1,9 @@
 export * from './block-signalling';
 export * from './constants';
+export * from './driver-duties';
 export * from './interlocking';
 export * as layout from './layout';
+export * from './level-crossing';
 export * from './lineside-display';
 export * from './signal';
 export * from './track';

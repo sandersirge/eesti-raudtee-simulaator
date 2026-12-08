@@ -53,4 +53,35 @@ describe('SimulationService', () => {
     expect(service.requestCallOn()).toBe(true);
     expect(service.state().nextSignal?.callOn).toBe(true);
   });
+
+  // Full power towards the crossing with a car stuck on it: the protection stops the train
+  // before the red barrier signal - no SPAD, no collision.
+  it('stops the train before the crossing when a car is stuck on it', () => {
+    const service = TestBed.inject(SimulationService);
+    service.newRun();
+    service.blockLevelCrossing(1e6);
+    const crossing = service.levelCrossing;
+    let sawRed = false;
+    for (let frame = 0; frame < 60 * 300; ++frame) {
+      const state = service.state();
+      if (state.protection.emergencyBrake && state.speedKmh < 0.1) {
+        service.setTraction(0);
+        service.setBrake(4);
+      } else {
+        service.setTraction(4);
+        service.setBrake(0);
+      }
+      service.confirmVigilance();
+      service.step(1 / 60);
+      sawRed ||= crossing.barrierSignalRed;
+      expect(service.state().protection.spad).toBe(false);
+      expect(service.state().collided).toBe(false);
+    }
+    expect(sawRed).toBe(true);
+    const front = service.state().frontMeters;
+    const signal = crossing.barrierSignalX(1);
+    expect(front).toBeLessThan(signal);
+    expect(front).toBeGreaterThan(signal - 120);
+    expect(service.state().speedKmh).toBeLessThan(0.1);
+  });
 });

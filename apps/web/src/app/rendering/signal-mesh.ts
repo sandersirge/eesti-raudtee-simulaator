@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { layout, LinesideDisplay, SignalLamp, SignalType, Track, TrackSignal, Westbound } from '@raudtee/simulation';
+import { LocalGroundY } from './geometry';
+import { RailTopHeight } from './track-mesh';
 
 // Dimensions in metres, from the C++ SignalModel (render::signal).
 const HeadFaceOffset = 0.32; // front plane of the heads before the mast
@@ -149,9 +151,10 @@ export class SignalMeshes {
   private buildSignal(signal: TrackSignal, index: number): THREE.Group {
     const x = signal.positionMeters;
     const root = new THREE.Group();
+    // Heights from the rail top, as in the C++ model.
     root.position.set(
       x,
-      0,
+      RailTopHeight,
       this.track.segments[signal.segment].lateralAt(x) + signal.direction * layout.LinesideOffsetMeters,
     );
     // Built facing eastbound trains (-x); westbound signals are the same model turned round.
@@ -175,8 +178,9 @@ export class SignalMeshes {
     const headsTop = station ? headsBottom + 2 * stationHeadHeight + StationHeadGap : headsBottom + blockHeadHeight;
     const mastTop = headsTop + MastAboveHeads;
 
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(MastTopRadius, MastBottomRadius, mastTop, 12), this.shared.mast);
-    mast.position.y = mastTop / 2;
+    const mastHeight = mastTop - LocalGroundY;
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(MastTopRadius, MastBottomRadius, mastHeight, 12), this.shared.mast);
+    mast.position.y = LocalGroundY + mastHeight / 2;
     root.add(mast);
 
     // Number plate on the mast's front.

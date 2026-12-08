@@ -121,7 +121,8 @@ export const RailTopHeight = RailBase + Rail.height;
 
 /** Platform edge distance from the axis of the track it serves (1520 mm gauge). */
 const PlatformEdgeMeters = 1.75;
-const PlatformHeight = 1.1;
+/** Platform top above the ground. */
+export const PlatformHeight = 1.1;
 const SidePlatformWidth = 4;
 const EdgeLineInset = 0.8;
 

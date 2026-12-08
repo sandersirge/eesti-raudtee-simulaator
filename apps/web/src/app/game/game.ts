@@ -25,6 +25,8 @@ const BrakeLabels = ['VABASTUS', 'B1', 'B2', 'B3', 'HÄDA'] as const;
   imports: [CabSignal, LeverPanel, Speedometer],
   host: {
     '(window:keydown)': 'onKey($event)',
+    '(window:keyup)': 'onKeyUp($event)',
+    '(window:blur)': 'simulation.setHorn(false)',
   },
   template: `
     <canvas #view></canvas>
@@ -58,8 +60,8 @@ const BrakeLabels = ['VABASTUS', 'B1', 'B2', 'B3', 'HÄDA'] as const;
       <span>Vooluvõttur: {{ pantograph() }}</span>
     </div>
     <div class="keys">
-      W/S jõud · E/D pidur · Tühik valvsus · K kutsesignaal · M dispetšer · 1/2/0 marsruut · P vooluvõttur ·
-      V vaade · N uus sõit
+      W/S jõud · E/D pidur · H vile · Tühik valvsus · K kutsesignaal · M dispetšer · 1/2/0 marsruut ·
+      P vooluvõttur · V vaade · N uus sõit
     </div>
     <div class="alerts">
       @if (protection().spad) {
@@ -78,6 +80,12 @@ const BrakeLabels = ['VABASTUS', 'B1', 'B2', 'B3', 'HÄDA'] as const;
       }
       @if (protection().reducedSpeed) {
         <div class="alert info">Kõrvalteele: kuni 40 km/h</div>
+      }
+      @if (state().horn) {
+        <div class="alert info">VILE</div>
+      }
+      @if (state().airGapLit) {
+        <div class="alert warning">Õhkvahemiku näidik sees: vooluvõttur alla näidiku juures</div>
       }
       @if (state().message) {
         <div class="alert message">{{ state().message }}</div>
@@ -138,11 +146,15 @@ export class Game {
     const destroyRef = inject(DestroyRef);
     afterNextRender(() => {
       const canvas = this.canvas().nativeElement;
-      const renderer = new SceneRenderer(canvas, this.simulation.track);
-      // Debug aid: ?at=<metres> starts the train there, ?view=cab in the cab.
+      const renderer = new SceneRenderer(canvas, this.simulation.track, this.simulation.levelCrossing);
+      // Debug aids: ?at=<metres> starts the train there, ?view=cab in the cab, ?airgap=1 switches
+      // the air gap indicator on, ?stall=<seconds> stalls a car on the level crossing.
       const params = new URLSearchParams(window.location.search);
       const at = Number(params.get('at'));
       if (at > 0) this.simulation.placeAt(at);
+      if (params.get('airgap') === '1') this.simulation.setAirGapLit(true);
+      const stall = Number(params.get('stall'));
+      if (stall > 0) this.simulation.blockLevelCrossing(stall);
       if (params.get('view') === 'cab') renderer.cameraMode = 'cab';
       this.renderer = renderer;
       const fit = () => renderer.resize(canvas.clientWidth, canvas.clientHeight);
@@ -155,7 +167,14 @@ export class Game {
       const loop = (now: number) => {
         this.simulation.step((now - last) / 1000);
         last = now;
-        renderer.render(this.simulation.player, this.simulation.path, this.simulation.lineside);
+        const state = this.simulation.state();
+        renderer.render(this.simulation.player, this.simulation.path, {
+          lineside: this.simulation.lineside,
+          crossing: state.crossing,
+          airGapLit: state.airGapLit,
+          timeSeconds: state.timeSeconds,
+          secondsSinceArc: this.simulation.driverDuties.secondsSinceArc(state.timeSeconds),
+        });
         frame = requestAnimationFrame(loop);
       };
       frame = requestAnimationFrame(loop);
@@ -167,10 +186,17 @@ export class Game {
     });
   }
 
+  protected onKeyUp(event: KeyboardEvent): void {
+    if (event.code === 'KeyH') this.simulation.setHorn(false);
+  }
+
   protected onKey(event: KeyboardEvent): void {
     if (event.repeat) return;
     const sim = this.simulation;
     switch (event.code) {
+      case 'KeyH':
+        sim.setHorn(true);
+        break;
       case 'KeyW':
         sim.setTraction(sim.tractionNotch() + 1);
         break;
