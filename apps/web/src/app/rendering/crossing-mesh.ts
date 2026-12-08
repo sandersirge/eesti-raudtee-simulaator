@@ -493,7 +493,9 @@ export class CrossingMeshes {
     // d along the boom runs along `towards` in x; h is up; w is z.
     const towards = -approach;
     const drive = new THREE.Group();
-    const add = (geometry: THREE.BufferGeometry, material: THREE.Material) => drive.add(new THREE.Mesh(geometry, material));
+    // The parts all turn together: merged into one mesh per material.
+    const parts = new MeshBatch();
+    const add = (geometry: THREE.BufferGeometry, material: THREE.Material) => parts.add(material, geometry);
     /** A flat outline (d, h) in the boom's plane, between w0 and w1. */
     const slab = (outline: [number, number][], w0: number, w1: number, material: THREE.Material) => {
       const shape = new THREE.Shape(outline.map(([d, h]) => new THREE.Vector2(towards * d, h)));
@@ -588,6 +590,7 @@ export class CrossingMeshes {
       }
     });
 
+    parts.build(drive);
     // Placed at the axle; raising turns the road end up.
     const root = new THREE.Group();
     root.applyMatrix4(site);
@@ -645,9 +648,8 @@ export class CrossingMeshes {
 
   /** The stalled car, across the track in its lane, its hazard lights flashing. */
   private stalledCar(): THREE.Group {
-    const car = new THREE.Group();
-    const add = (center: THREE.Vector3Like, size: THREE.Vector3Like, material: THREE.Material) =>
-      car.add(new THREE.Mesh(box(center, size), material));
+    const parts = new MeshBatch();
+    const add = (center: THREE.Vector3Like, size: THREE.Vector3Like, material: THREE.Material) => parts.add(material, box(center, size));
     const body = lambert(Colors.carBody);
     const glass = lambert(Colors.carGlass);
     const tyre = lambert(Colors.carTyre);
@@ -660,7 +662,7 @@ export class CrossingMeshes {
         add({ x: x + side * CarHalfWidth * 0.85, y: CarWheelRadius, z: end * CarWheelFromCentre }, { x: 0.24, y: CarWheelRadius * 2, z: CarWheelRadius * 2 }, tyre);
         add({ x: x + side * CarHalfWidth * 0.8, y: CarBodyTop - 0.15, z: end * (CarHalfLength + 0.01) }, { x: 0.2, y: 0.1, z: 0.04 }, this.hazards);
       }
-    return car;
+    return parts.build();
   }
 }
 

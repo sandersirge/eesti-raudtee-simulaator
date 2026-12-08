@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Track } from '@raudtee/simulation';
+import { ChunkedInstances } from './chunked-instances';
 import { Atmosphere } from './atmosphere';
 import { darkness } from './daylight';
 import { buildBufferStops } from './buffer-stop';
@@ -26,6 +27,7 @@ export type { SceneView } from './scene-view';
 
 /** The land is shown this far from the camera at most (and never past the fog end). */
 const LandViewMeters = 1500;
+const MaxPixelRatio = 1.5;
 
 /** What never moves: the far ground, the platforms and buildings, the buffer stops, the overhead line. */
 function buildStaticScenery(track: Track): THREE.Group {
@@ -100,6 +102,8 @@ export class SceneRenderer {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(60, 1, 0.1, 6000);
   private readonly layers: SceneLayer[];
+  /** Copies of models along the line, drawn only near the camera. */
+  private readonly chunked: ChunkedInstances[] = [];
   private view: SceneView;
   /** The outside (orbit) and cab cameras. */
   readonly cameraControl = new CameraController();
@@ -108,7 +112,8 @@ export class SceneRenderer {
     this.view = view;
     const track = view.track;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // Above 1.5 the extra pixels cost much more than they show (the edges are antialiased anyway).
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, MaxPixelRatio));
 
     const atmosphere = new Atmosphere(this.scene);
     const landscape = new Landscape(track, Palette.grass);
@@ -143,6 +148,7 @@ export class SceneRenderer {
       this.scene.add(layer.group);
       layer.setRun?.(view);
     }
+    this.scene.traverse((object) => object instanceof ChunkedInstances && this.chunked.push(object));
   }
 
   /** A new run: its own temporary signs and weather (the network itself is the same). */
@@ -162,6 +168,7 @@ export class SceneRenderer {
     this.cameraControl.apply(this.camera, view.playerTrain, view.track, view.playerPath);
     const frame: Frame = { view, camera: this.camera, cabView: this.cameraControl.mode === 'cab' };
     for (const layer of this.layers) layer.update?.(frame);
+    for (const chunks of this.chunked) chunks.cull(this.camera.position.x);
     this.renderer.render(this.scene, this.camera);
   }
 

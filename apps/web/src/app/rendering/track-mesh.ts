@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Track, TurnoutDimensions, TurnoutGeometry, turnoutGeometry } from '@raudtee/simulation';
+import { ChunkedInstances } from './chunked-instances';
 import { Palette } from './palette';
 import { ballastTexture, concreteTexture, railSteelTexture } from './track-textures';
 
@@ -29,6 +30,11 @@ const GroundY = -RailTopHeight;
 /** A curved rail or ballast edge may leave its chord by this much between samples. */
 const CurveTolerance = 0.003;
 const MaxPieceMeters = 40;
+/** How far from the camera sleepers and their fastenings are drawn (beyond, the ballast texture reads as track). */
+const SleeperViewMeters = 1000;
+const FasteningViewMeters = 150;
+/** Length of the pieces the ballast and rails are cut into for culling. */
+const SurfacePieceMeters = 250;
 
 // Turnout details (C++ render::turnout_parts and turnout_indicator).
 const Parts = {
@@ -108,8 +114,11 @@ class Surface {
   readonly positions: number[] = [];
   readonly uvs: number[] = [];
   readonly colors: number[] = [];
+  /** Where along the line each quad is, to cut the surface into pieces. */
+  private readonly quadX: number[] = [];
 
   quad(a: number[], b: number[], c: number[], d: number[], uv: number[][], shade = 1): void {
+    this.quadX.push(a[0]);
     for (const [p, t] of [
       [a, uv[0]],
       [b, uv[1]],
@@ -124,13 +133,33 @@ class Surface {
     }
   }
 
-  geometry(): THREE.BufferGeometry {
+  /** `shared`: indexed (worth it for the fixed track; the blades are rebuilt while they move). */
+  geometry(shared = true): THREE.BufferGeometry {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3));
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(this.uvs, 2));
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3));
     geometry.computeVertexNormals();
-    return geometry;
+    // Indexed after the flat normals are in: corners shared by faces of the same plane are stored
+    // once, so the GPU shades them once.
+    return shared ? mergeVertices(geometry) : geometry;
+  }
+
+  /**
+   * The surface cut into pieces `pieceMeters` long, so each is culled on its own when out of view
+   * (the whole network as one mesh would always be drawn whole).
+   */
+  pieces(material: THREE.Material, pieceMeters = SurfacePieceMeters): THREE.Mesh[] {
+    const byPiece = new Map<number, Surface>();
+    this.quadX.forEach((x, q) => {
+      const key = Math.floor(x / pieceMeters);
+      let piece = byPiece.get(key);
+      if (!piece) byPiece.set(key, (piece = new Surface()));
+      piece.positions.push(...this.positions.slice(q * 18, q * 18 + 18));
+      piece.uvs.push(...this.uvs.slice(q * 12, q * 12 + 12));
+      piece.colors.push(...this.colors.slice(q * 18, q * 18 + 18));
+    });
+    return [...byPiece.values()].map((piece) => new THREE.Mesh(piece.geometry(), material));
   }
 }
 
@@ -221,7 +250,7 @@ function fasteningGeometry(): THREE.BufferGeometry {
       parts.push(new THREE.BoxGeometry(0.04, 0.03, 0.03).translate(0, RailFootY + 0.05 + RailTopHeight, c + edge * 0.11));
     }
   }
-  const merged = mergeGeometries(parts.map((p) => p.toNonIndexed()))!;
+  const merged = mergeGeometries(parts)!;
   parts.forEach((p) => p.dispose());
   return merged;
 }
@@ -338,18 +367,14 @@ export class TrackMeshes {
       this.buildTurnout(g, steel, top, sleepers);
     }
 
-    const ballastMesh = new THREE.Mesh(ballastSurface.geometry(), ballast);
-    ballastMesh.receiveShadow = true;
-    this.group.add(ballastMesh);
-    this.group.add(new THREE.Mesh(steel.geometry(), this.steel), new THREE.Mesh(top.geometry(), this.polished));
+    this.group.add(...ballastSurface.pieces(ballast), ...steel.pieces(this.steel), ...top.pieces(this.polished));
 
     const all = [...plainSleepers, ...sleepers];
-    const sleeperMesh = new THREE.InstancedMesh(sleeperGeometry(), concrete, all.length);
     const lift = new THREE.Matrix4().makeTranslation(0, RailTopHeight + Dims.sleeperCenterY, 0);
-    all.forEach((m, i) => sleeperMesh.setMatrixAt(i, m.clone().multiply(lift)));
-    const fastenings = new THREE.InstancedMesh(fasteningGeometry(), fastening, plainSleepers.length);
-    plainSleepers.forEach((m, i) => fastenings.setMatrixAt(i, m));
-    this.group.add(sleeperMesh, fastenings);
+    const sleeperMeshes = new ChunkedInstances(sleeperGeometry(), concrete, all.map((m) => m.clone().multiply(lift)), SleeperViewMeters);
+    // The clips are a few centimetres across: drawn only near the camera.
+    const fastenings = new ChunkedInstances(fasteningGeometry(), fastening, plainSleepers, FasteningViewMeters);
+    this.group.add(sleeperMeshes, fastenings);
   }
 
   /** Moves the switch blades and turns the turnout indicators with the points. */
@@ -495,7 +520,7 @@ export class TrackMeshes {
       const line = railLine(g, 0, g.bladeEnd, planed(centre, back));
       sweepRail(line, steel, top, line.map((p) => width((p.x - g.pointsX) * g.direction)));
     }
-    into.add(new THREE.Mesh(steel.geometry(), this.steel), new THREE.Mesh(top.geometry(), this.polished));
+    into.add(new THREE.Mesh(steel.geometry(false), this.steel), new THREE.Mesh(top.geometry(false), this.polished));
 
     const rods: THREE.BufferGeometry[] = [];
     const rodBetween = (x: number, za: number, zb: number) =>

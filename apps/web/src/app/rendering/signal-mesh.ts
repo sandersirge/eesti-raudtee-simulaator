@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { layout, LinesideDisplay, SignalLamp, SignalType, Track, TrackSignal, Westbound } from '@raudtee/simulation';
-import { LocalGroundY } from './geometry';
+import { LocalGroundY, MeshBatch } from './geometry';
 import { RailTopHeight } from './track-mesh';
 
 // Dimensions in metres, from the C++ SignalModel (render::signal).
@@ -10,6 +10,8 @@ const PlateBottomY = 3.4;
 const SiteHeightStep = 0.12;
 const MastBottomRadius = 0.15;
 const MastTopRadius = 0.11;
+/** Number plates further away than this are too small to read and are not drawn. */
+const PlateViewMeters = 400;
 const PlateGap = 0.1;
 const PlateFaceOffset = 0.2;
 const PlateFaceWidth = 0.4;
@@ -89,8 +91,9 @@ interface LampMesh {
   /** null: the call-on lamp. */
   lamp: SignalLamp | null;
   colors: LampColors;
-  lens: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
-  core: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
+  /** Where the lens and its bright core sit (both drawn instanced, for all lamps at once). */
+  lens: THREE.Object3D;
+  core: THREE.Object3D;
   glow: THREE.Sprite;
   world: THREE.Vector3;
   /** Unit vector the lamp shines along. */
@@ -117,6 +120,12 @@ export class SignalMeshes {
     stripes: new THREE.MeshLambertMaterial({ map: stripedTexture() }),
   };
   private readonly glowTexture = glowTexture();
+  /** All lenses and all their cores, each lamp its own instance with its own colour. */
+  private lenses!: THREE.InstancedMesh;
+  private cores!: THREE.InstancedMesh;
+  /** The number plates (each its own texture), drawn only near enough to read. */
+  private readonly plates: { mesh: THREE.Mesh; world: THREE.Vector3 }[] = [];
+  private readonly color = new THREE.Color();
 
   constructor(private readonly track: Track) {
     track.signals.forEach((signal, i) => this.group.add(this.buildSignal(signal, i)));
@@ -125,16 +134,51 @@ export class SignalMeshes {
       lamp.lens.getWorldPosition(lamp.world);
       lamp.facing.set(-1, 0, 0).applyQuaternion(lamp.lens.parent!.getWorldQuaternion(new THREE.Quaternion()));
     }
+    for (const plate of this.plates) plate.mesh.getWorldPosition(plate.world);
+    this.mergeFixedParts();
+    this.instanceLenses();
+  }
+
+  /** The masts, heads, brackets, hoods and rims of all signals: one mesh per material. */
+  private mergeFixedParts(): void {
+    const shared = new Set<THREE.Material>(Object.values(this.shared));
+    const batch = new MeshBatch();
+    const merged: THREE.Mesh[] = [];
+    this.group.traverse((object) => {
+      if (object instanceof THREE.Mesh && shared.has(object.material)) merged.push(object);
+    });
+    for (const mesh of merged) {
+      batch.add(mesh.material as THREE.Material, mesh.geometry.clone(), mesh.matrixWorld);
+      mesh.geometry.dispose();
+      mesh.removeFromParent();
+    }
+    batch.build(this.group);
+  }
+
+  private instanceLenses(): void {
+    const instanced = (geometry: THREE.BufferGeometry, places: THREE.Object3D[]) => {
+      const mesh = new THREE.InstancedMesh(geometry, new THREE.MeshBasicMaterial({ fog: false }), places.length);
+      places.forEach((place, i) => {
+        mesh.setMatrixAt(i, place.matrixWorld);
+        mesh.setColorAt(i, this.color.setRGB(0, 0, 0));
+        place.removeFromParent();
+      });
+      mesh.computeBoundingSphere();
+      this.group.add(mesh);
+      return mesh;
+    };
+    this.lenses = instanced(new THREE.CircleGeometry(LensRadius, 24), this.lamps.map((l) => l.lens));
+    this.cores = instanced(new THREE.CircleGeometry(LensRadius * CoreFraction, 20), this.lamps.map((l) => l.core));
   }
 
   /** Lamp brightness from the lineside display; glow by the distance from the eye. */
   update(lineside: LinesideDisplay, eye: THREE.Vector3): void {
     const toEye = new THREE.Vector3();
-    for (const lamp of this.lamps) {
+    this.lamps.forEach((lamp, i) => {
       const intensity =
         lamp.lamp === null ? lineside.callOnIntensity(lamp.signal) : lineside.lampIntensity(lamp.signal, lamp.lamp);
-      lamp.lens.material.color.copy(lamp.colors.unlit).lerp(lamp.colors.lit, intensity);
-      lamp.core.material.color.copy(lamp.colors.unlit).lerp(lamp.colors.core, intensity);
+      this.lenses.setColorAt(i, this.color.copy(lamp.colors.unlit).lerp(lamp.colors.lit, intensity));
+      this.cores.setColorAt(i, this.color.copy(lamp.colors.unlit).lerp(lamp.colors.core, intensity));
       toEye.subVectors(eye, lamp.world);
       const distance = toEye.length();
       const inFront = toEye.dot(lamp.facing) > 0;
@@ -145,7 +189,10 @@ export class SignalMeshes {
         lamp.glow.material.opacity = strength;
         lamp.glow.scale.setScalar(2 * Math.max(LensRadius, distance * GlowRadiusPerMeter));
       }
-    }
+    });
+    this.lenses.instanceColor!.needsUpdate = true;
+    this.cores.instanceColor!.needsUpdate = true;
+    for (const plate of this.plates) plate.mesh.visible = plate.world.distanceToSquared(eye) < PlateViewMeters * PlateViewMeters;
   }
 
   dispose(): void {
@@ -203,6 +250,7 @@ export class SignalMeshes {
     plate.rotation.y = -Math.PI / 2;
     plate.position.set(-PlateFaceOffset, plateBottom + plateHeight / 2, 0);
     root.add(plate);
+    this.plates.push({ mesh: plate, world: new THREE.Vector3() });
     let y = plateBottom + plateHeight + PlateGap;
     if (signal.beforeEntry) {
       const marking = new THREE.Mesh(new THREE.PlaneGeometry(MarkingFaceWidth, MarkingFaceHeight), this.shared.stripes);
@@ -275,17 +323,11 @@ export class SignalMeshes {
     rim.position.set(face - LensLift / 2, y, 0);
 
     // A lit lens gives its own light: unshaded and not dimmed by the haze.
-    const lens = new THREE.Mesh(
-      new THREE.CircleGeometry(LensRadius, 24),
-      new THREE.MeshBasicMaterial({ color: colors.unlit.clone(), fog: false }),
-    );
+    const lens = new THREE.Object3D();
     lens.rotation.y = -Math.PI / 2;
     lens.position.set(face - LensLift, y, 0);
     // The bright centre where the bulb shines through the lens.
-    const core = new THREE.Mesh(
-      new THREE.CircleGeometry(LensRadius * CoreFraction, 20),
-      new THREE.MeshBasicMaterial({ color: colors.unlit.clone(), fog: false }),
-    );
+    const core = new THREE.Object3D();
     core.rotation.y = -Math.PI / 2;
     core.position.set(face - LensLift * 1.5, y, 0);
 

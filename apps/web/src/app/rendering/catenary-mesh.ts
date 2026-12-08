@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import { layout, NoId, onCatenaryMast, Track } from '@raudtee/simulation';
 import { beam, box, lambert, LocalGroundY, MeshBatch } from './geometry';
+import { ChunkedInstances } from './chunked-instances';
 import { RailTopHeight } from './track-mesh';
+
+/** How far from the camera the lattice masts are drawn. */
+const MastViewMeters = 2500;
 
 // Dimensions in metres from the rail top, from the C++ render::catenary.
 const SpanMeters = 55;
@@ -374,12 +378,8 @@ export function buildCatenary(track: Track): THREE.Group {
 
   // One lattice mast geometry, instanced at every mast.
   const mast = latticeMast(steel, foundationMaterial);
-  const matrix = new THREE.Matrix4();
-  for (const child of mast.children as THREE.Mesh[]) {
-    const instances = new THREE.InstancedMesh(child.geometry, child.material, masts.length);
-    masts.forEach((at, i) => instances.setMatrixAt(i, matrix.makeTranslation(at.x, 0, at.y)));
-    instances.computeBoundingSphere();
-    group.add(instances);
-  }
+  const placed = masts.map((at) => new THREE.Matrix4().makeTranslation(at.x, 0, at.y));
+  for (const child of mast.children as THREE.Mesh[])
+    group.add(new ChunkedInstances(child.geometry, child.material as THREE.Material, placed, MastViewMeters, 500));
   return group;
 }

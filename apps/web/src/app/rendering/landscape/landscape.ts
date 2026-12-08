@@ -17,6 +17,8 @@ import { Farmstead, Ground, farmsteads, groundTint } from './land-placement';
 export const FarDetailMeters = 300;
 /** Chunks are built until about this much time has gone in a frame. */
 export const BuildBudgetMilliseconds = 6;
+/** The ground is drawn in stretches this long, each culled on its own. */
+const GroundStretchMeters = 500;
 
 export interface Chunk {
   detailed?: THREE.Mesh;
@@ -126,7 +128,7 @@ export class Landscape {
    * The ground as a grid of cells, each corner tinted: lush and dry meadow patches, a lighter
    * mown verge along the line and yards, a darker, browner floor under the forest.
    */
-  private buildGround(): THREE.Mesh {
+  private buildGround(): THREE.Group {
     const cell = Ground.cellMeters;
     const fromX = -Ground.beyondEndsMeters;
     const columns = Math.ceil((this.track.lengthMeters + 2 * Ground.beyondEndsMeters) / cell);
@@ -143,24 +145,30 @@ export class Landscape {
         colors.push(linear(tint[0]), linear(tint[1]), linear(tint[2]));
       }
     }
-    const indices: number[] = [];
+    // One set of corners, drawn in stretches along the line that are each culled on their own.
+    const position = new THREE.Float32BufferAttribute(positions, 3);
+    const color = new THREE.Float32BufferAttribute(colors, 3);
+    const normal = new THREE.Float32BufferAttribute(new Array(positions.length).fill(0).map((_, k) => (k % 3 === 1 ? 1 : 0)), 3);
     const at = (i: number, j: number) => i * (rows + 1) + j;
-    for (let i = 0; i < columns; ++i)
-      for (let j = 0; j < rows; ++j)
-        indices.push(
-          at(i, j),
-          at(i, j + 1),
-          at(i + 1, j + 1),
-          at(i, j),
-          at(i + 1, j + 1),
-          at(i + 1, j),
-        );
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    geometry.setIndex(indices);
-    geometry.computeVertexNormals();
-    geometry.computeBoundingSphere();
-    return new THREE.Mesh(geometry, this.groundMaterial);
+    const ground = new THREE.Group();
+    const stretch = Math.max(1, Math.round(GroundStretchMeters / cell));
+    for (let i0 = 0; i0 < columns; i0 += stretch) {
+      const i1 = Math.min(i0 + stretch, columns);
+      const indices: number[] = [];
+      for (let i = i0; i < i1; ++i)
+        for (let j = 0; j < rows; ++j) indices.push(at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i, j), at(i + 1, j + 1), at(i + 1, j));
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', position);
+      geometry.setAttribute('color', color);
+      geometry.setAttribute('normal', normal);
+      geometry.setIndex(indices);
+      const halfLength = ((i1 - i0) * cell) / 2;
+      geometry.boundingSphere = new THREE.Sphere(
+        new THREE.Vector3(fromX + i0 * cell + halfLength, 0, 0),
+        Math.hypot(halfLength, Ground.halfWidthMeters),
+      );
+      ground.add(new THREE.Mesh(geometry, this.groundMaterial));
+    }
+    return ground;
   }
 }

@@ -24,11 +24,11 @@ const HornAttackSeconds = 0.08;
 const HornReleaseSeconds = 0.35;
 /** Where the steady part of each recording loops, and where its recorded release begins. */
 const HornRecordings = {
-  horn_high: { loopStart: 0.5150113, loopEnd: 0.9145578, releaseAt: 0.935 },
-  horn_low: { loopStart: 0.3499773, loopEnd: 0.4408844, releaseAt: 0.445 },
+  horn_high: { loopStart: 0.4850113, loopEnd: 0.8254195, releaseAt: 0.843 },
+  horn_low: { loopStart: 0.4253741, loopEnd: 0.5644898, releaseAt: 0.5644898 },
 } as const;
 /** Letting go: the held tone hands over to the release this fast. */
-const HornHandOverSeconds = 0.025;
+const HornHandOverSeconds = 0.015;
 const ClickSeconds = 0.035;
 const ClickHz = 2400;
 const ClickDecayPerSecond = 160;

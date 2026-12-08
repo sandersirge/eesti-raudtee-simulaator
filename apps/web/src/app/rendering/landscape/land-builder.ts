@@ -87,12 +87,66 @@ export class LandBuilder {
     return this.positions.length === 0;
   }
 
+  /**
+   * The mesh, indexed: a vertex shared by several triangles (same place, normal and colour) is
+   * stored once, so the GPU shades it once rather than once per triangle (about a quarter as many).
+   */
   build(material: THREE.Material): THREE.Mesh {
+    const { positions, normals, colors, index } = shareVertices(this.positions, this.normals, this.colors);
     const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3));
-    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(this.normals, 3));
-    geometry.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3));
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geometry.setIndex(new THREE.BufferAttribute(index, 1));
     geometry.computeBoundingSphere();
     return new THREE.Mesh(geometry, material);
   }
+}
+
+/** Merges vertices whose position, normal and colour are bit for bit the same, with a hash table. */
+export function shareVertices(
+  positionList: readonly number[],
+  normalList: readonly number[],
+  colorList: readonly number[],
+): { positions: Float32Array; normals: Float32Array; colors: Float32Array; index: Uint16Array | Uint32Array } {
+  const count = positionList.length / 3;
+  const source = [new Float32Array(positionList), new Float32Array(normalList), new Float32Array(colorList)];
+  const bits = source.map((a) => new Uint32Array(a.buffer));
+  const out = source.map(() => new Float32Array(count * 3));
+  const outBits = out.map((a) => new Uint32Array(a.buffer));
+  let size = 1;
+  while (size < count * 2) size *= 2;
+  const table = new Int32Array(size).fill(-1);
+  const index = new Uint32Array(count);
+  let unique = 0;
+  for (let v = 0; v < count; ++v) {
+    const o = v * 3;
+    let hash = 2166136261;
+    for (const b of bits) for (let k = 0; k < 3; ++k) hash = Math.imul(hash ^ b[o + k], 16777619);
+    let slot = (hash >>> 0) & (size - 1);
+    for (;;) {
+      const found = table[slot];
+      if (found < 0) {
+        const u = unique * 3;
+        for (let a = 0; a < 3; ++a) for (let k = 0; k < 3; ++k) outBits[a][u + k] = bits[a][o + k];
+        table[slot] = unique;
+        index[v] = unique++;
+        break;
+      }
+      const u = found * 3;
+      let same = true;
+      for (let a = 0; a < 3 && same; ++a) for (let k = 0; k < 3; ++k) if (outBits[a][u + k] !== bits[a][o + k]) same = false;
+      if (same) {
+        index[v] = found;
+        break;
+      }
+      slot = (slot + 1) & (size - 1);
+    }
+  }
+  return {
+    positions: out[0].slice(0, unique * 3),
+    normals: out[1].slice(0, unique * 3),
+    colors: out[2].slice(0, unique * 3),
+    index: unique <= 65535 ? Uint16Array.from(index) : index,
+  };
 }

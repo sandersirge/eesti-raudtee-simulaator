@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RailTopHeight } from './track-mesh';
 
 /**
@@ -55,7 +55,8 @@ export class MeshBatch {
     for (const [material, geometries] of this.parts) {
       const merged = mergeGeometries(geometries);
       geometries.forEach((g) => g.dispose());
-      if (merged) group.add(new THREE.Mesh(merged, material));
+      // Indexed: shared corners (same place, normal and texture position) are shaded once.
+      if (merged) group.add(new THREE.Mesh(mergeVertices(merged), material));
     }
     this.parts.clear();
     return group;
