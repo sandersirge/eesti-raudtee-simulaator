@@ -20,11 +20,23 @@ export interface GraphStop {
   state: GraphStopState;
 }
 
+/** The other train on the line graph. */
+export interface GraphTraffic {
+  /** Its front along the graph (0..1), null while it is beyond the graph's ends. */
+  at: number | null;
+  /** It runs the same way as the player's train (else towards it). */
+  sameWay: boolean;
+  /** "Eesolev rong 1,4 km ees", "Järgnev rong 600 m taga" or "Vastutulev rong 800 m". */
+  text: string;
+}
+
 /** The timetable and the line graph panel on the left. */
 export interface TimetableGraphState {
   stops: GraphStop[];
   /** The train's front along the graph (0 origin .. 1 destination). */
   progress: number;
+  /** The other train while it is on the line, else null. */
+  traffic: GraphTraffic | null;
   clock: string;
   /** "Graafikus", "Hilineb +1:20" or "Ees -0:45". */
   punctuality: string;
@@ -39,6 +51,7 @@ export interface TimetableGraphState {
 export const emptyTimetableGraph = (): TimetableGraphState => ({
   stops: [],
   progress: 0,
+  traffic: null,
   clock: '',
   punctuality: '',
   late: false,
@@ -52,10 +65,31 @@ export const emptyTimetableGraph = (): TimetableGraphState => ({
 export interface TimetableGraphSource {
   readonly timetable: Timetable;
   readonly playerTrain: Train;
+  readonly trafficTrain: Train;
+  readonly trafficOnLine: boolean;
   readonly passengers: Passengers;
   readonly simulationTimeSeconds: number;
   readonly startClockSeconds: number;
   readonly delaySeconds: number;
+}
+
+/** "1,4 km" or "800 m" (rounded to 50 m). */
+const distanceText = (meters: number) =>
+  meters >= 1000 ? `${(meters / 1000).toFixed(1).replace('.', ',')} km` : `${Math.max(50, Math.round(meters / 50) * 50)} m`;
+
+/** The other train: where it is, and how far it is from the player's train (between the nearer ends). */
+function graphTraffic(player: Train, other: Train, unclamped: (x: number) => number): GraphTraffic {
+  const d = player.direction;
+  const sameWay = other.direction === d;
+  const ahead = (x: number) => (x - player.frontPositionMeters) * d;
+  let text: string;
+  if (!sameWay) {
+    const gap = ahead(other.frontPositionMeters);
+    text = gap >= 0 ? `Vastutulev rong ${distanceText(gap)}` : 'Vastutulev rong möödas';
+  } else if (ahead(other.rearPositionMeters) >= 0) text = `Eesolev rong ${distanceText(ahead(other.rearPositionMeters))} ees`;
+  else text = `Järgnev rong ${distanceText(Math.max(0, (player.rearPositionMeters - other.frontPositionMeters) * d))} taga`;
+  const at = unclamped(other.frontPositionMeters);
+  return { at: at >= 0 && at <= 1 ? at : null, sameWay, text };
 }
 
 export function timetableGraph(run: TimetableGraphSource): TimetableGraphState {
@@ -64,7 +98,8 @@ export function timetableGraph(run: TimetableGraphSource): TimetableGraphState {
   const clock = (seconds: number, withSeconds = false) => clockText(seconds, withSeconds, start);
   const first = stops[0]?.stopBoardMeters ?? 0;
   const last = stops[stops.length - 1]?.stopBoardMeters ?? 1;
-  const along = (x: number) => Math.min(Math.max((x - first) / (last - first || 1), 0), 1);
+  const unclamped = (x: number) => (x - first) / (last - first || 1);
+  const along = (x: number) => Math.min(Math.max(unclamped(x), 0), 1);
 
   const graphStops = stops.map((stop: TimetableStop, i): GraphStop => {
     let planned = '';
@@ -99,6 +134,7 @@ export function timetableGraph(run: TimetableGraphSource): TimetableGraphState {
   return {
     stops: graphStops,
     progress: along(train.frontPositionMeters),
+    traffic: run.trafficOnLine ? graphTraffic(train, run.trafficTrain, unclamped) : null,
     clock: clock(run.simulationTimeSeconds, true),
     punctuality,
     late: delay >= OnTimeToleranceSeconds,

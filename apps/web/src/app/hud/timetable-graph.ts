@@ -4,7 +4,8 @@ import { TimetableGraphState } from './timetable-graph-state';
 /**
  * The timetable as a line graph on the left: the line from the origin (top) to the destination
  * (bottom) with its stops placed by distance, each with the scheduled and the actual times, and
- * the train moving down it. Below it the clock, how punctual the train is, and the passengers.
+ * the train moving down it, and the other train while it is on the line. Above it the clock and
+ * how punctual the train is; below it how far the other train is, and the passengers.
  */
 @Component({
   selector: 'app-timetable-graph',
@@ -32,11 +33,20 @@ import { TimetableGraphState } from './timetable-graph-state';
               </div>
             </div>
           }
+          @if (g.traffic?.at != null) {
+            @let t = g.traffic!;
+            <svg class="traffic" [class.towards]="!t.sameWay" [style.top.%]="t.at! * 100" width="14" height="14" viewBox="0 0 18 18">
+              <path d="M1 1 h16 v9 l-8 7 l-8 -7 z" />
+            </svg>
+          }
           <svg class="train" [style.top.%]="g.progress * 100" width="18" height="18" viewBox="0 0 18 18">
             <path d="M1 1 h16 v9 l-8 7 l-8 -7 z" />
           </svg>
         </div>
       </div>
+      @if (g.traffic; as t) {
+        <div class="traffic-text"><span class="dot"></span>{{ t.text }}</div>
+      }
       <footer>
         <span>Pardal {{ g.onBoard }}</span>
         @if (g.atStop && (g.leaving || g.waiting)) {
@@ -72,6 +82,10 @@ import { TimetableGraphState } from './timetable-graph-state';
     .stop.current { background: #f0f3f6; border-color: #ffbe19; }
     .stop.missed { background: #b3221c; border-color: #ff6a5c; }
     .train { position: absolute; left: 0; transform: translate(-50%, -60%); fill: #ec6c1a; stroke: #fff; stroke-width: 1.5; overflow: visible; }
+    .traffic { position: absolute; left: 0; transform: translate(-50%, -60%); fill: #8fb3d9; stroke: #182027; stroke-width: 1.5; overflow: visible; }
+    .traffic.towards { transform: translate(-50%, -40%) rotate(180deg); }
+    .traffic-text { flex: none; padding: 4px 12px; font-size: 12px; color: #c8dcff; border-top: 1px solid #33404a; }
+    .traffic-text .dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 2px; background: #8fb3d9; }
     .row { position: absolute; left: 18px; right: 0; transform: translateY(-50%); line-height: 1.25; white-space: nowrap; }
     .row .name { font-weight: 600; font-size: 14px; }
     .row.passed .name, .row.missed .name { color: #8a96a0; }

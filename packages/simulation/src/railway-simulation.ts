@@ -212,6 +212,14 @@ export class RailwaySimulation {
   get trafficTrainActive(): boolean {
     return this.traffic.active;
   }
+  /**
+   * The traffic train is on the player's line: on the scene and not out on the branch (the only
+   * track that leaves the line between the timetable's stops; the station tracks run beside it).
+   */
+  get trafficOnLine(): boolean {
+    const train = this.trafficTrain;
+    return this.traffic.active && this.track.segmentAt(this.traffic.path, train.frontPositionMeters) !== this.track.segmentNamed('haru');
+  }
   get collided(): boolean {
     return this.collidedValue;
   }

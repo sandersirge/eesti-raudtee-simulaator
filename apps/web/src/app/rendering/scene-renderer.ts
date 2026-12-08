@@ -129,7 +129,7 @@ export class SceneRenderer {
       new Signs(),
       {
         group: crossing.group,
-        update: ({ view }) => crossing.update(view.levelCrossing, view.simulationTimeSeconds),
+        update: ({ view, camera }) => crossing.update(view.levelCrossing, view.simulationTimeSeconds, camera.position),
         dispose: () => crossing.dispose(),
       },
       new RailLeaves(track),
