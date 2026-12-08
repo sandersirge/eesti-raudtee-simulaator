@@ -37,10 +37,12 @@ npm run build       # tootmisversioon kausta dist/web
 - **V**: vaade kabiinist või rongi tagant.
 - **N**: uus sõit.
 
+Silumiseks: `?at=2600` paneb rongi esiotsa peateel sellele kaugusele (meetrites) ja `?view=cab` avab vaate kabiinist. Näide: `http://localhost:4200/?at=1060&view=cab`.
+
 ## Porditud osad
 
 - [x] Rongi dünaamika: veojõud, pidurite astmed, veeremine, vooluvõttur (`Train`)
-- [ ] Rada, jaamad, pöörmed ja marsruudid
+- [x] Rada: lõigud, pöörmed, rööbasahelad, marsruudid, foorid, märgid ja pöörmete geomeetria (`Track`, `turnoutGeometry`). Vaates on kõverad teed, jaamade teised teed, haruliin, platvormid ja tupikute puhverpiirded.
 - [ ] Signalisatsioon, tsentraliseerimine, vedurifoor ja ALS
 - [ ] Raudteeülesõit, õhkvahemik, neutraalsektsioon, rööpaäärsed märgid
 - [ ] Eesolev rong, juhuslikud sõidud, ilm

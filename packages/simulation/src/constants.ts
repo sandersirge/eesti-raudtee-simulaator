@@ -34,3 +34,6 @@ export const MaxStepSeconds = 0.1;
 
 /** Both demo trains (Stadler FLIRT EMU and the traffic DMU) have the same length. */
 export const TrainLengthMeters = 54;
+
+/** Two chainages closer than this are treated as the same point. */
+export const ChainageToleranceMeters = 0.01;

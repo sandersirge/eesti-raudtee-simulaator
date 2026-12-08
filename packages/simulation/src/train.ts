@@ -8,7 +8,7 @@ import {
   PantographLowerSeconds,
   PantographRaiseSeconds,
 } from './constants';
-import { Direction, Eastbound } from './track';
+import { Direction, Eastbound, Westbound } from './track';
 import { NoControls, TrainControls } from './train-controls';
 
 const clamp = (value: number, low: number, high: number): number => Math.min(Math.max(value, low), high);
@@ -66,7 +66,7 @@ export class Train {
   changeCab(): boolean {
     if (this.speedKmhValue > 0) return false;
     this.frontPosition = this.rearPositionMeters;
-    this.directionValue = this.directionValue === Eastbound ? -1 : 1;
+    this.directionValue = this.directionValue === Eastbound ? Westbound : Eastbound;
     return true;
   }
 

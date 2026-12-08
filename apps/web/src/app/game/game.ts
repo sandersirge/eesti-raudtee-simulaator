@@ -79,7 +79,12 @@ export class Game {
     const destroyRef = inject(DestroyRef);
     afterNextRender(() => {
       const canvas = this.canvas().nativeElement;
-      const renderer = new SceneRenderer(canvas);
+      const renderer = new SceneRenderer(canvas, this.simulation.track);
+      // Debug aid: ?at=<metres> starts the train there, ?view=cab in the cab.
+      const params = new URLSearchParams(window.location.search);
+      const at = Number(params.get('at'));
+      if (at > 0) this.simulation.placeAt(at);
+      if (params.get('view') === 'cab') renderer.cameraMode = 'cab';
       this.renderer = renderer;
       const fit = () => renderer.resize(canvas.clientWidth, canvas.clientHeight);
       const observer = new ResizeObserver(fit);
@@ -91,7 +96,7 @@ export class Game {
       const loop = (now: number) => {
         this.simulation.step((now - last) / 1000);
         last = now;
-        renderer.render(this.simulation.player);
+        renderer.render(this.simulation.player, this.simulation.path);
         frame = requestAnimationFrame(loop);
       };
       frame = requestAnimationFrame(loop);
