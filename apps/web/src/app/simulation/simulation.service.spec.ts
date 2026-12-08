@@ -84,4 +84,19 @@ describe('SimulationService', () => {
     expect(front).toBeGreaterThan(signal - 120);
     expect(service.state().speedKmh).toBeLessThan(0.1);
   });
+
+  it('publishes the timetable and, at the end of the run, the score', () => {
+    const service = TestBed.inject(SimulationService);
+    service.newRun({ randomize: false });
+    expect(service.state().timetable.clock).toBe('12:00:00');
+    expect(service.state().timetable.next).toBe('Näidisjaam välj. 12:01');
+    expect(service.state().score).toBeNull();
+
+    service.finishRun({ spads: 1 });
+    const score = service.state().score;
+    expect(score?.points).toBe(60);
+    expect(score?.lines[0].text).toBe('Punase foori möödasõit');
+    service.newRun({ randomize: false });
+    expect(service.state().score).toBeNull();
+  });
 });

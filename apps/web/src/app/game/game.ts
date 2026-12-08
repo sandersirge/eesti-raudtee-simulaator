@@ -12,6 +12,7 @@ import { signalAspectShortName, SimulationOptions, Weather } from '@raudtee/simu
 import { CameraMode, SceneRenderer } from '../rendering/scene-renderer';
 import { CabSignal } from '../hud/cab-signal';
 import { LeverPanel } from '../hud/lever-panel';
+import { ScoreSheet } from '../hud/score-sheet';
 import { Speedometer } from '../hud/speedometer';
 import { SimulationService } from '../simulation/simulation.service';
 
@@ -22,7 +23,7 @@ const BrakeLabels = ['VABASTUS', 'B1', 'B2', 'B3', 'HÄDA'] as const;
 @Component({
   selector: 'app-game',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CabSignal, LeverPanel, Speedometer],
+  imports: [CabSignal, LeverPanel, ScoreSheet, Speedometer],
   host: {
     '(window:keydown)': 'onKey($event)',
     '(window:keyup)': 'onKeyUp($event)',
@@ -58,6 +59,13 @@ const BrakeLabels = ['VABASTUS', 'B1', 'B2', 'B3', 'HÄDA'] as const;
       <span>Marsruut: {{ state().route ?? '-' }}</span>
       <span>Dispetšer: {{ state().automaticDispatcher ? 'automaatne' : 'käsitsi' }}</span>
       <span>Vooluvõttur: {{ pantograph() }}</span>
+    </div>
+    <div class="timetable">
+      <span>{{ state().timetable.clock }}</span>
+      @if (state().timetable.next) {
+        <span>{{ state().timetable.next }}</span>
+      }
+      <span [class.late]="state().timetable.late">{{ state().timetable.punctuality }}</span>
     </div>
     <div class="run">
       <span>{{ state().scenario }}</span>
@@ -100,6 +108,9 @@ const BrakeLabels = ['VABASTUS', 'B1', 'B2', 'B3', 'HÄDA'] as const;
         <div class="alert message">{{ state().message }}</div>
       }
     </div>
+    @if (state().score; as score) {
+      <app-score-sheet [score]="score" [record]="state().record" />
+    }
   `,
   styles: `
     :host { position: fixed; inset: 0; display: block; overflow: hidden; background: #000; }
@@ -117,6 +128,12 @@ const BrakeLabels = ['VABASTUS', 'B1', 'B2', 'B3', 'HÄDA'] as const;
     .status { top: 16px; }
     .keys { top: 48px; color: #8a96a0; font-size: 12px; }
     .run { top: 78px; color: #a8b4c0; font-size: 12px; }
+    .timetable {
+      position: absolute; top: 108px; left: 16px; display: flex; gap: 16px;
+      padding: 6px 14px; background: rgb(16 21 26 / 85%); color: #e8ecef; font: 600 15px system-ui, sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    .timetable .late { color: #ff9a6a; }
     .alerts {
       position: absolute; top: 16px; right: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
       font: 600 14px system-ui, sans-serif;
@@ -168,7 +185,7 @@ export class Game {
       // Debug aids: ?seed=<n> replays a run, ?scenario=<0-3> picks the start, ?plain=1 gives the
       // plain demo run, ?weather=<clear|hazy|overcast|fog|frost> sets the weather, ?at=<metres>
       // starts the train there, ?view=cab in the cab, ?airgap=1 switches the air gap indicator
-      // on, ?stall=<seconds> stalls a car on the level crossing.
+      // on, ?stall=<seconds> stalls a car on the level crossing, ?score=1 shows the score sheet.
       const params = new URLSearchParams(window.location.search);
       const seed = Number(params.get('seed'));
       const scenario = params.get('scenario');
@@ -186,6 +203,7 @@ export class Game {
       if (params.get('airgap') === '1') this.simulation.setAirGapLit(true);
       const stall = Number(params.get('stall'));
       if (stall > 0) this.simulation.blockLevelCrossing(stall);
+      if (params.get('score') === '1') this.simulation.finishRun({ missedWhistles: 1, stopErrorMeters: 3.4, arrivalDelaySeconds: 95 });
       if (params.get('view') === 'cab') renderer.cameraMode = 'cab';
       this.renderer = renderer;
       const fit = () => renderer.resize(canvas.clientWidth, canvas.clientHeight);

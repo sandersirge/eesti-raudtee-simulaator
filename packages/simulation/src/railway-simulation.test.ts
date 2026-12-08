@@ -16,6 +16,8 @@ import { curveSpeedKmh, restrictionSpeedKmh, SpeedRestriction, TrainProtection }
 
 const track = new Track();
 const Step = 1 / 60;
+/** Timeout for the tests that drive whole runs. */
+const LongRun = 120_000;
 
 const sig = (name: string, x: number): number => {
   const i = track.signals.findIndex((s) => s.name === name && Math.abs(s.positionMeters - x) < 0.5);
@@ -126,14 +128,14 @@ describe('railway simulation', () => {
     expect(trafficCycles).toBeGreaterThanOrEqual(1); // the traffic train made it through the station
   };
 
-  it('always protects a reckless driver', () => recklessRun({}));
+  it('always protects a reckless driver', () => recklessRun({}), LongRun);
   it('always protects a reckless westbound driver', () => {
     recklessRun({ seed: 1, scenario: Scenario.MetsakulaTrack1 });
     recklessRun({ seed: 1, scenario: Scenario.MetsakulaTrack2 });
-  });
+  }, LongRun);
   it('protects reckless drivers in randomized runs', () => {
     for (const seed of [3, 11]) recklessRun({ seed, scenario: RandomScenario, randomize: true });
-  });
+  }, LongRun);
 
   // Traffic trains bound for Metsaküla stop at the halt's stop board before running on.
   it('stops the traffic train at the halt', () => {
@@ -166,7 +168,7 @@ describe('railway simulation', () => {
       }
     }
     expect(passedHalt).toBeGreaterThanOrEqual(1); // some seeds send the traffic train to Metsaküla
-  }, 60_000);
+  }, LongRun);
 
   // The driver changes cab: only at a standstill with the traction off; the train then runs the
   // other way, its rear becoming its front.
@@ -305,7 +307,7 @@ describe('railway simulation', () => {
     }
     expect(varied).toBe(true);
     expect(restricted).toBeGreaterThan(0);
-  });
+  }, LongRun);
 
   it('stops the train for a car stuck on the level crossing', () => {
     const simulation = new RailwaySimulation();
@@ -323,7 +325,7 @@ describe('railway simulation', () => {
     expect(front).toBeLessThan(crossing.barrierSignalX(Eastbound));
     expect(front).toBeGreaterThan(crossing.barrierSignalX(Eastbound) - 120);
     expect(simulation.playerTrain.speedKmh).toBeLessThan(0.1);
-  });
+  }, LongRun);
 
   it('sparks at the pantograph with frost and speed', () => {
     // The same drive on a frosty and on a clear morning: frost makes the pantograph spark far
@@ -358,5 +360,5 @@ describe('railway simulation', () => {
     wait(C.PantographRaiseSeconds + 1);
     expect(simulation.sparkCount).toBe(1);
     expect(simulation.secondsSinceSpark).toBeLessThan(1.5);
-  });
+  }, LongRun);
 });

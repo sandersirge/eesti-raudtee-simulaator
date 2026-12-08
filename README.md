@@ -43,9 +43,11 @@ npm run build       # tootmisversioon kausta dist/web
 - **C**: vaade kabiinist või rongi tagant.
 - **N**: uus juhuslik sõit.
 
+Sõidul on sõiduplaan: väljumine lähtejaamast, peatus Laanemäe ooteplatvormil ja saabumine sihtjaama. Peatuda tuleb esimese vaguni peatuskoha märgi juures ja väljuda mitte enne graafikut. Sõidu lõpus annab hindeleht 100 punktist hinde. Punkte võtavad maha kokkupõrked, punase foori möödasõidud, vahele jäetud peatused, kiiruse ületamine, vile andmata jätmine, õhkvahemiku ja neutraalsektsiooni vead, ebatäpne peatumine ja hilinemine.
+
 Iga sõit on juhuslik: lähtekoht (Näidisjaama või Metsaküla tee 1 või 2), ilm (selge, vine, pilves, udu, härmatis), ajutine kiirusepiirang koos hoiatusega, eesoleva rongi tee ja seisuajad, õhkvahemiku näidik ning ülesõidule kinni jääv auto. Kõik see tuleb seemnest, mis on näha ülemisel ribal.
 
-Silumiseks: `?seed=1234` kordab sõitu, `?scenario=0`…`3` valib lähtekoha ja `?plain=1` annab lihtsa näidissõidu ilma juhuslikkuseta. `?weather=fog` seab ilma (`clear`, `hazy`, `overcast`, `fog`, `frost`). `?at=2600` paneb rongi esiotsa peateel sellele kaugusele (meetrites) ja `?view=cab` avab vaate kabiinist. `?airgap=1` lülitab õhkvahemiku näidiku sisse ja `?stall=60` jätab auto ülesõidule seisma (sekundites). Näide: `http://localhost:4200/?at=2900&view=cab&stall=999`.
+Silumiseks: `?seed=1234` kordab sõitu, `?scenario=0`…`3` valib lähtekoha ja `?plain=1` annab lihtsa näidissõidu ilma juhuslikkuseta. `?weather=fog` seab ilma (`clear`, `hazy`, `overcast`, `fog`, `frost`). `?at=2600` paneb rongi esiotsa peateel sellele kaugusele (meetrites) ja `?view=cab` avab vaate kabiinist. `?airgap=1` lülitab õhkvahemiku näidiku sisse ja `?stall=60` jätab auto ülesõidule seisma (sekundites). `?score=1` näitab kohe hindelehte. Näide: `http://localhost:4200/?at=2900&view=cab&stall=999`.
 
 ## Porditud osad
 
@@ -54,5 +56,5 @@ Silumiseks: `?seed=1234` kordab sõitu, `?scenario=0`…`3` valib lähtekoha ja 
 - [x] Signalisatsioon, tsentraliseerimine, vedurifoor ja ALS (`BlockSignalling`, `Interlocking`, `TrainProtection`, `LinesideDisplay`). Vaates on foorid koos numbriplaatide ja kutsesignaali tuledega; paneelil on vedurifoor, lubatud kiiruse märk spidomeetril, järgmine foor, marsruut ja hoiatused.
 - [x] Raudteeülesõit, õhkvahemik, neutraalsektsioon, rööpaäärsed märgid (`LevelCrossing`, `DriverDuties`). Vaates on kontaktvõrk mastidega, õhkvahemik ja neutraalsektsiooni isolaatorid, ülesõit tõkkepuude, fooride, tõkkefooride ja kinni jäänud autoga ning rööpaäärsed märgid. Vooluvõtturil tekib kaarlahendus, kui õhkvahemikku sõidetakse tõstetud vooluvõtturiga või neutraalsektsiooni veojõuga.
 - [x] Eesolev rong, juhuslikud sõidud, ilm (`RailwaySimulation`, `Random`). Eesolev rong sõidab fooride järgi läbi Näidisjaama tee 1 või 2 kaudu haruliinile või Metsakülla, peatub ooteplatvormil ja ilmub hiljem uuesti. Vaates on mõlemad rongid, ilm (taevas, udu, valgus), ajutise piirangu hoiatustahvlid ja ohtliku koha märgid ning härmatisega vooluvõtturi sädemed.
-- [ ] Sõiduplaan, täpsus ja juhi hinne
+- [x] Sõiduplaan, täpsus ja juhi hinne (`Timetable`, `scoreRun`). Ekraanil on kell, järgmine peatus koos väljumis- või saabumisajaga ning hilinemine. Sõit lõpeb, kui rong seisab sihtjaama platvormil. Siis näidatakse hindelehte: punktid, hinne, sõidu aeg ja pikkus ning iga viga koos mahaarvatud punktidega.
 - [ ] FLIRTi mudel, maastik, helid

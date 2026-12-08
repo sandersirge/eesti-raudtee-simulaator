@@ -1,12 +1,18 @@
 import { Injectable, signal } from '@angular/core';
 import {
+  clockText,
+  delayText,
+  DriverRecord,
+  DriverScore,
   EmergencyBrakeNotch,
+  emptyDriverRecord,
   layout,
   MaxTractionNotch,
   NoId,
   ProtectionStatus,
   RailwaySimulation,
   RandomScenario,
+  scoreRun,
   scenarioName,
   SignalAspect,
   SimulationOptions,
@@ -34,6 +40,20 @@ export interface CrossingState {
   /** A car stands on the road. */
   obstacle: boolean;
 }
+
+/** The timetable as the panel shows it. */
+export interface TimetableState {
+  /** The run's clock, "12:03:41". */
+  clock: string;
+  /** The next stop and its time, e.g. "Laanemäe saab. 12:06", or empty after the destination. */
+  next: string;
+  /** "Graafikus", "Hilineb +1:20" or "Ees -0:45". */
+  punctuality: string;
+  late: boolean;
+}
+
+/** Within this the train counts as on time on the panel (C++ OnTimeToleranceSeconds). */
+const OnTimeToleranceSeconds = 30;
 
 /** A snapshot of the run for the view and the panels. */
 export interface RunState {
@@ -65,6 +85,10 @@ export interface RunState {
   /** The player's train ran into the traffic train or the car on the crossing. */
   collided: boolean;
   trafficActive: boolean;
+  timetable: TimetableState;
+  /** The score sheet, once the run has ended at the destination. */
+  score: DriverScore | null;
+  record: Readonly<DriverRecord>;
 }
 
 /** A fresh seed for a random run. */
@@ -85,6 +109,8 @@ export class SimulationService {
   private runId = 0;
   private seed = 1;
   private hornOn = false;
+  /** The score of the finished run (scored once). */
+  private score: DriverScore | null = null;
 
   constructor() {
     this.newRun({ randomize: false });
@@ -110,6 +136,7 @@ export class SimulationService {
     this.simulation.setVigilanceEnabled(true);
     this.simulation.setHorn(this.hornOn);
     this.runId++;
+    this.score = null;
     this.tractionNotch.set(0);
     this.brakeNotch.set(0);
     this.publish();
@@ -148,6 +175,12 @@ export class SimulationService {
   /** Debug aid: a car stalls on the level crossing for `seconds`. */
   blockLevelCrossing(seconds: number): void {
     this.simulation.blockLevelCrossing(seconds);
+  }
+
+  /** Debug aid: ends the run now and shows the score sheet for what it has recorded so far. */
+  finishRun(record: Partial<DriverRecord> = {}): void {
+    this.simulation.finishRun({ ...this.simulation.driverRecord, ...record });
+    this.publish();
   }
 
   /** Debug aid: the weather of this run. */
@@ -243,7 +276,26 @@ export class SimulationService {
       neutralSectionViolations: duties.neutralSectionViolations,
       collided: sim.collided,
       trafficActive: sim.trafficTrainActive,
+      timetable: this.timetableState(),
+      score: sim.runFinished ? (this.score ??= scoreRun(sim.driverRecord)) : null,
+      record: sim.driverRecord,
     });
+  }
+
+  private timetableState(): TimetableState {
+    const sim = this.simulation;
+    const timetable = sim.timetable;
+    let next = '';
+    const stop = timetable.stops[timetable.currentStop];
+    if (stop) {
+      if (timetable.atStop && stop.departureSeconds !== null) next = `${stop.name} välj. ${clockText(stop.departureSeconds)}`;
+      else if (stop.arrivalSeconds !== null) next = `${stop.name} saab. ${clockText(stop.arrivalSeconds)}`;
+    }
+    const delay = sim.delaySeconds;
+    let punctuality = 'Graafikus';
+    if (delay >= OnTimeToleranceSeconds) punctuality = `Hilineb ${delayText(delay)}`;
+    else if (delay <= -OnTimeToleranceSeconds) punctuality = `Ees ${delayText(delay)}`;
+    return { clock: clockText(sim.simulationTimeSeconds, true), next, punctuality, late: delay >= OnTimeToleranceSeconds };
   }
 
   private snapshotPlaceholder(): RunState {
@@ -272,6 +324,9 @@ export class SimulationService {
       neutralSectionViolations: 0,
       collided: false,
       trafficActive: false,
+      timetable: { clock: '', next: '', punctuality: '', late: false },
+      score: null,
+      record: emptyDriverRecord(),
     };
   }
 }

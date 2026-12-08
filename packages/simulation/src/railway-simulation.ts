@@ -7,14 +7,18 @@ import {
   CollisionResetDistanceMeters,
   DispatcherDelayMaxSeconds,
   DispatcherDelayMinSeconds,
+  EmergencyBrakeNotch,
   FrostFullSparkingKmh,
   FrostSparksPerSecond,
   LineSpeedKmh,
   MaxStepSeconds,
   MaxTractionNotch,
   MovingSpeedKmh,
+  NeedlessEmergencyKmh,
   RestrictionChance,
   RestrictionSpeedsKmh,
+  RunFinishHoldSeconds,
+  RunMinimumMeters,
   ServiceBrakeNotch,
   SparkMinSpeedKmh,
   SparksPerSecondAtLineSpeed,
@@ -40,6 +44,7 @@ import {
   WarningMessageSeconds,
 } from './constants';
 import { DriverDuties, inNeutralSection } from './driver-duties';
+import { DriverRecord, emptyDriverRecord } from './driver-score';
 import { Interlocking, RouteRequest, routeRequestText } from './interlocking';
 import * as layout from './layout';
 import { CrossingPhase, CrossingTrain, LevelCrossing } from './level-crossing';
@@ -58,10 +63,12 @@ import {
   TrackSign,
   Westbound,
 } from './track';
+import { clockText, delayText, StopEvent, Timetable } from './timetable';
 import { Train } from './train';
 import { TrainControls } from './train-controls';
 import {
   brakingCurveSpeedKmh,
+  CabAspect,
   ProtectionStatus,
   restrictionSpeedKmh,
   SpeedRestriction,
@@ -207,6 +214,11 @@ export class RailwaySimulation {
   private sparkCountValue = 0;
   private lastSparkTime = -1e6;
   private pantographWasOnWire = true;
+  private record: DriverRecord = emptyDriverRecord();
+  private readonly timetableValue: Timetable;
+  private runFinishedValue = false;
+  private standingAtDestinationSeconds = 0;
+  private lastBrakeNotch = 0;
 
   constructor(options: SimulationOptions = {}) {
     const seed = options.seed ?? 1;
@@ -219,6 +231,7 @@ export class RailwaySimulation {
     if (this.randomize) this.randomizeRun();
     this.playerPathValue = [];
     this.placePlayer(this.scenario);
+    this.timetableValue = new Timetable(this.track, this.playerTrain.direction);
     this.spawnTraffic();
 
     const signs = [...this.track.signs];
@@ -242,6 +255,8 @@ export class RailwaySimulation {
 
     // The run's setup and the written warning (hoiatus) for the restriction.
     let brief = `${scenarioName(this.scenario)}, ilm: ${weatherName(this.weatherValue)}`;
+    const departure = this.timetableValue.stops[0]?.departureSeconds ?? null;
+    if (departure !== null) brief += `, väljumine ${clockText(departure)}`;
     for (const r of this.speedRestrictions)
       brief += `\nHOIATUS: km ${(r.fromX / 1000).toFixed(1)}-${(r.toX / 1000).toFixed(1)} kiirus ${Math.trunc(r.speedKmh)} km/h`;
     this.say(brief, WarningMessageSeconds);
@@ -292,6 +307,30 @@ export class RailwaySimulation {
   }
   get secondsSinceSpark(): number {
     return this.timeSeconds - this.lastSparkTime;
+  }
+  /** The driver's mistakes so far. */
+  get driverRecord(): Readonly<DriverRecord> {
+    return this.record;
+  }
+  /** The player's timetable. */
+  get timetable(): Timetable {
+    return this.timetableValue;
+  }
+  /** How late the train runs now (negative: early). */
+  get delaySeconds(): number {
+    return this.timetableValue.delaySeconds(this.timeSeconds);
+  }
+  /**
+   * The run is over: the train has stopped at the destination platform (Metsaküla eastbound,
+   * Näidisjaam westbound).
+   */
+  get runFinished(): boolean {
+    return this.runFinishedValue;
+  }
+  /** Debug captures: show the score sheet for this record. */
+  finishRun(record: DriverRecord): void {
+    this.record = { ...record };
+    this.runFinishedValue = true;
   }
   get secondsSinceArc(): number {
     return this.duties.secondsSinceArc(this.timeSeconds);
@@ -469,6 +508,8 @@ export class RailwaySimulation {
     this.timeSeconds += delta;
     this.controlsInUse = { ...controls };
     const collidedBefore = this.collidedValue;
+    const statusBefore: ProtectionStatus = { ...this.protection.status };
+    let crashed = false;
 
     this.dispatch(delta);
     this.updateLevelCrossing(delta);
@@ -489,6 +530,8 @@ export class RailwaySimulation {
       if (speedBefore > BufferStopImpactKmh) {
         this.say('PUHVERPIIRDESSE SÕIDETUD!');
         this.protection.forceEmergencyBrake();
+        if (!this.runFinishedValue) ++this.record.bufferStopImpacts;
+        crashed = true;
       }
     }
 
@@ -505,10 +548,14 @@ export class RailwaySimulation {
       if (!sameTrack || (trafficNear - oldPosition) * d > CollisionResetDistanceMeters) this.collidedValue = false;
       if (sameTrack && (nextPosition - trafficNear) * d > 0 && (oldPosition - trafficNear) * d <= ChainageToleranceMeters) {
         nextPosition = trafficNear;
-        if (train.speedKmh > MovingSpeedKmh) this.collidedValue = true;
+        if (train.speedKmh > MovingSpeedKmh) {
+          this.collidedValue = true;
+          this.say('KOKKUPÕRGE EESOLEVA RONGIGA!');
+        }
         train.stop();
         traffic.stop();
         this.protection.forceEmergencyBrake();
+        crashed = true;
       }
     } else this.collidedValue = false;
 
@@ -527,7 +574,8 @@ export class RailwaySimulation {
       train.stop();
       this.protection.forceEmergencyBrake();
       crossing.clearObstacle();
-      this.say('KOKKUPÕRE AUTOGA ÜLESÕIDUL!');
+      crashed = true;
+      this.say('KOKKUPÕRGE AUTOGA ÜLESÕIDUL!');
     }
 
     for (const message of this.duties.update(oldPosition, nextPosition, train, this.signs, controls.tractionNotch, this.timeSeconds))
@@ -542,7 +590,77 @@ export class RailwaySimulation {
       this.say('Valvsust ei kinnitatud: ohutusseade rakendas hädapiduri!');
     this.refreshSignals();
     this.lineside.update(delta, this.timeSeconds, this.track, this.interlocking, this.signalling.states, this.turnouts);
-    if (this.collidedValue && !collidedBefore) this.say('KOKKUPÕRGE!');
+    if (this.collidedValue && !collidedBefore && !this.runFinishedValue) ++this.record.collisions;
+    this.recordDriving(statusBefore, crashed, delta, Math.abs(nextPosition - oldPosition));
+  }
+
+  /** Counts the mistakes that showed this frame (state before the frame given) and ends the run. */
+  private recordDriving(before: ProtectionStatus, crashed: boolean, delta: number, movedMeters: number): void {
+    if (this.runFinishedValue) return;
+    const record = this.record;
+    const now = this.protection.status;
+    const train = this.playerTrain;
+    const spadNow = now.spad && !before.spad;
+    if (spadNow) ++record.spads;
+    if (now.vigilanceBrake && !before.vigilanceBrake) ++record.vigilanceBrakes;
+    // An emergency brake that came from none of those (nor a crash) is an overspeed intervention.
+    if (now.emergencyBrake && !before.emergencyBrake && !spadNow && !now.vigilanceBrake && !crashed) ++record.protectionInterventions;
+    if (now.overspeedWarning && !before.overspeedWarning) ++record.overspeedWarnings;
+    // The driver's own emergency brake at speed with a clear road ahead.
+    const brake = this.controlsInUse.brakeNotch;
+    if (
+      brake === EmergencyBrakeNotch &&
+      this.lastBrakeNotch < EmergencyBrakeNotch &&
+      train.speedKmh > NeedlessEmergencyKmh &&
+      now.cabAspect === CabAspect.Green &&
+      !now.emergencyBrake &&
+      !this.levelCrossing.obstacle
+    )
+      ++record.needlessEmergencyBrakes;
+    this.lastBrakeNotch = brake;
+    record.missedWhistles = this.duties.missedWhistles;
+    record.airGapArcs = this.duties.airGapViolations;
+    record.neutralSectionArcs = this.duties.neutralSectionViolations;
+    record.seconds += delta;
+    record.distanceMeters += movedMeters;
+
+    // The timetable: arrivals, departures and stops run through.
+    const timetable = this.timetableValue;
+    const stop = timetable.stops[timetable.currentStop];
+    switch (timetable.update(this.timeSeconds, train.frontPositionMeters, train.speedKmh)) {
+      case StopEvent.DepartedEarly:
+        this.say(`Väljumine enne graafikut (${clockText(stop.departureSeconds ?? 0)})!`);
+        break;
+      case StopEvent.Missed:
+        this.say(`Peatus ${stop.name} vahele jäetud!`, WarningMessageSeconds);
+        break;
+      case StopEvent.Arrived:
+        if (stop.departureSeconds !== null)
+          this.say(
+            `${stop.name}: väljumine ${clockText(stop.departureSeconds)}, hilinemine ${delayText(timetable.delaySeconds(this.timeSeconds))}`,
+          );
+        break;
+      default:
+        break;
+    }
+    record.earlyDepartures = timetable.earlyDepartures;
+    record.missedStops = timetable.missedStops;
+
+    // The end of the run: standing at the destination platform after a real journey.
+    const east = train.direction === Eastbound;
+    const front = train.frontPositionMeters;
+    const stopBoard = east ? layout.TerminusFirstCarStopMeters : layout.WestFirstCarStopMeters;
+    const platformFrom = east ? layout.TerminusPlatformStartMeters : layout.PlatformStartMeters;
+    const platformTo = east ? layout.TerminusPlatformEndMeters : layout.PlatformEndMeters;
+    const atDestination =
+      front >= platformFrom && front <= platformTo && train.speedKmh < MovingSpeedKmh && record.distanceMeters >= RunMinimumMeters;
+    this.standingAtDestinationSeconds = atDestination ? this.standingAtDestinationSeconds + delta : 0;
+    if (this.standingAtDestinationSeconds >= RunFinishHoldSeconds) {
+      this.runFinishedValue = true;
+      record.stopErrorMeters = (front - stopBoard) * train.direction;
+      record.arrivalDelaySeconds = timetable.destinationDelaySeconds;
+      this.say('Sõit lõppenud. Uus sõit: N.', WarningMessageSeconds);
+    }
   }
 
   // --- Setup ---------------------------------------------------------------------------------

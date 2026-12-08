@@ -1,6 +1,7 @@
 export * from './block-signalling';
 export * from './constants';
 export * from './driver-duties';
+export * from './driver-score';
 export * from './interlocking';
 export * as layout from './layout';
 export * from './level-crossing';
@@ -8,6 +9,7 @@ export * from './lineside-display';
 export * from './railway-simulation';
 export * from './random';
 export * from './signal';
+export * from './timetable';
 export * from './track';
 export * from './train';
 export * from './train-controls';
