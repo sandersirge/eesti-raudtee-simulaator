@@ -1,59 +1,48 @@
-# EestiRaudteeSimulaator
+# Eesti Raudtee Simulaator (veeb)
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 22.1.7.
+Eesti raudtee simulaatori veebiversioon: Angular, TypeScript ja three.js. See on C++ / SFML simulaatori (`CLionProjects/EestiRaudteeSimulaator`) port. Simulatsiooni loogika tõstetakse üle osade kaupa koos testidega.
 
-## Development server
+## Ülesehitus
 
-To start a local development server, run:
-
-```bash
-ng serve
+```
+apps/
+  web/                 Angulari rakendus: 3D-vaade (three.js), kangid, spidomeeter
+  (api/)               hiljem: Node'i taustaserver (nt tulemuste tabel, sõiduplaanid)
+packages/
+  simulation/          simulatsiooni tuum: puhas TypeScript, ilma Angulari ja brauserita
 ```
 
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
+- **`packages/simulation`** (`@raudtee/simulation`) on raamistikust sõltumatu. Seda saab kasutada nii brauseris kui ka hilisemas Node'i taustaserveris, näiteks sõidu tulemuse kontrollimiseks serveris. Testid on Vitestiga.
+- **`apps/web`** on Angulari rakendus.
+  - `simulation/SimulationService` käitab simulatsiooni ja annab oleku signaalidena paneelidele.
+  - `rendering/SceneRenderer` joonistab maailma three.js-iga.
+  - `hud/` on paneelide komponendid.
+- Taustaserveri lisamine: loo `apps/api` (nt NestJS või Express) ja lisa see juurkataloogi `package.json` faili `workspaces` loendisse. Simulatsiooni tuuma saab sealt importida kui `@raudtee/simulation`.
 
-## Code scaffolding
+## Käsud
 
-Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
-
-```bash
-ng generate component component-name
+```
+npm install
+npm start           # arendusserver: http://localhost:4200
+npm test            # simulatsiooni ja rakenduse testid
+npm run test:sim    # ainult simulatsiooni tuuma testid
+npm run build       # tootmisversioon kausta dist/web
 ```
 
-For a complete list of available schematics (such as `components`, `directives`, or `pipes`), run:
+## Juhtimine
 
-```bash
-ng generate --help
-```
+- **W** / **S**: jõuveokang üles või alla (OFF–MAX). Kange saab ka hiirega klõpsata.
+- **E** / **D**: pidurikang tugevamaks või nõrgemaks (VABASTUS, B1–B3, HÄDA).
+- **P**: vooluvõttur alla või üles. Tõstmine võtab 6 s ja langetamine 2,5 s. Veojõudu on ainult siis, kui vooluvõttur on juhtmel.
+- **V**: vaade kabiinist või rongi tagant.
+- **N**: uus sõit.
 
-## Building
+## Porditud osad
 
-To build the project run:
-
-```bash
-ng build
-```
-
-This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
-
-## Running unit tests
-
-To execute unit tests with the [Vitest](https://vitest.dev/) test runner, use the following command:
-
-```bash
-ng test
-```
-
-## Running end-to-end tests
-
-For end-to-end (e2e) testing, run:
-
-```bash
-ng e2e
-```
-
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
-
-## Additional Resources
-
-For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
+- [x] Rongi dünaamika: veojõud, pidurite astmed, veeremine, vooluvõttur (`Train`)
+- [ ] Rada, jaamad, pöörmed ja marsruudid
+- [ ] Signalisatsioon, tsentraliseerimine, vedurifoor ja ALS
+- [ ] Raudteeülesõit, õhkvahemik, neutraalsektsioon, rööpaäärsed märgid
+- [ ] Eesolev rong, juhuslikud sõidud, ilm
+- [ ] Sõiduplaan, täpsus ja juhi hinne
+- [ ] FLIRTi mudel, maastik, helid
