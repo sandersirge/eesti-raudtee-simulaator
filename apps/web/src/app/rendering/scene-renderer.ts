@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { Track, TrackPath, Train } from '@raudtee/simulation';
+import { LinesideDisplay, Track, TrackPath, Train } from '@raudtee/simulation';
 import { Palette } from './palette';
+import { SignalMeshes } from './signal-mesh';
 import { buildPlatforms, buildTrack, RailTopHeight } from './track-mesh';
 
 const CarCount = 3;
@@ -13,9 +14,9 @@ const CabEye = { back: 2.2, height: 2.8 };
 export type CameraMode = 'cab' | 'chase';
 
 /**
- * The 3D view: the network (ballast, sleepers, rails), the platforms and the player's train,
- * drawn with three.js. The world uses x = chainage eastwards, y = up, z = to the right of
- * eastbound (the simulation's lateral offset).
+ * The 3D view: the network (ballast, sleepers, rails), the platforms, the colour-light signals
+ * and the player's train, drawn with three.js. The world uses x = chainage eastwards, y = up,
+ * z = to the right of eastbound (the simulation's lateral offset).
  */
 export class SceneRenderer {
   private readonly renderer: THREE.WebGLRenderer;
@@ -23,6 +24,7 @@ export class SceneRenderer {
   private readonly camera = new THREE.PerspectiveCamera(60, 1, 0.1, 6000);
   private readonly cars: THREE.Group[] = [];
   private readonly pantograph = new THREE.Group();
+  private readonly signals: SignalMeshes;
   cameraMode: CameraMode = 'chase';
 
   constructor(
@@ -42,6 +44,8 @@ export class SceneRenderer {
     this.buildGround();
     this.scene.add(buildTrack(track));
     this.scene.add(buildPlatforms(track));
+    this.signals = new SignalMeshes(track);
+    this.scene.add(this.signals.group);
     this.buildTrain();
   }
 
@@ -51,7 +55,7 @@ export class SceneRenderer {
     this.camera.updateProjectionMatrix();
   }
 
-  render(player: Train, path: TrackPath): void {
+  render(player: Train, path: TrackPath, lineside: LinesideDisplay): void {
     const d = player.direction;
     const front = player.frontPositionMeters;
     const carLength = player.lengthMeters / CarCount;
@@ -75,10 +79,12 @@ export class SceneRenderer {
       this.camera.position.set(front - d * 30, 9, target.z + 14);
       this.camera.lookAt(target.x, 2, target.z);
     }
+    this.signals.update(lineside, this.camera.position);
     this.renderer.render(this.scene, this.camera);
   }
 
   dispose(): void {
+    this.signals.dispose();
     this.renderer.dispose();
   }
 

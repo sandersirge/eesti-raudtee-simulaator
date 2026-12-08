@@ -1,7 +1,11 @@
+export * from './block-signalling';
 export * from './constants';
+export * from './interlocking';
 export * as layout from './layout';
+export * from './lineside-display';
 export * from './signal';
 export * from './track';
 export * from './train';
 export * from './train-controls';
+export * from './train-protection';
 export * from './turnout-geometry';

@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { CabAspect, SignalAspect } from '@raudtee/simulation';
 import { SimulationService } from './simulation.service';
 
 describe('SimulationService', () => {
@@ -18,5 +19,38 @@ describe('SimulationService', () => {
 
     service.newRun();
     expect(service.state().frontMeters).toBe(start);
+  });
+
+  it('opens the exit signal with the automatic dispatcher', () => {
+    const service = TestBed.inject(SimulationService);
+    service.newRun();
+    const state = service.state();
+    expect(state.route).toBe('A1 → liin');
+    expect(state.nextSignal?.name).toBe('A1');
+    expect(state.nextSignal?.aspect).toBe(SignalAspect.Green);
+    expect(state.protection.cabAspect).toBe(CabAspect.White); // before the first supervision
+    service.step(1 / 60);
+    expect(service.state().protection.cabAspect).toBe(CabAspect.Green);
+  });
+
+  it('stops the train before a red signal when the driver does not', () => {
+    const service = TestBed.inject(SimulationService);
+    service.newRun();
+    service.toggleAutomaticDispatcher();
+    expect(service.cancelRoute()).toBe(true);
+    expect(service.state().nextSignal?.aspect).toBe(SignalAspect.Red);
+
+    service.setTraction(4);
+    for (let i = 0; i < 60 * 60; ++i) service.step(1 / 60);
+    const state = service.state();
+    expect(state.speedKmh).toBe(0);
+    expect(state.protection.spad).toBe(false);
+    expect(state.nextSignal?.name).toBe('A1');
+    expect(state.nextSignal!.distanceMeters).toBeGreaterThan(0);
+
+    // Standing at the red exit signal the driver may ask for the call-on signal.
+    service.setTraction(0);
+    expect(service.requestCallOn()).toBe(true);
+    expect(service.state().nextSignal?.callOn).toBe(true);
   });
 });
