@@ -146,6 +146,9 @@ export const PoorStopPenalty = 10;
 export const OvershootFactor = 2;
 export const MissedStopPenalty = 20;
 export const EarlyDeparturePenalty = 10;
+export const DoorsNotOpenedPenalty = 15;
+export const PassengersLeftBehindPenalty = 8;
+export const TractionWithDoorsOpenPenalty = 5;
 // Arriving at the destination up to a minute late is on time; later costs points.
 export const PunctualSeconds = 60;
 export const SlightlyLateSeconds = 180;

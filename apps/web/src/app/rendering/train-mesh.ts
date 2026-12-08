@@ -1,9 +1,11 @@
 import * as THREE from 'three';
-import { RailwaySimulation, Track, TrackPath, Train } from '@raudtee/simulation';
+import { Track, TrackPath, Train } from '@raudtee/simulation';
 import { CabInterior } from './cab-interior';
-import { buildCar, CarCount, RoofTop } from './flirt-model';
+import { buildCar, DoorPlugOut, DoorSlide } from './flirt/flirt-car';
+import { CarCount, RoofTop } from './flirt/flirt-dimensions';
 import { GeometryBuilder } from './geometry-builder';
 import { RailTopHeight } from './track-mesh';
+import { CabView } from './scene-view';
 
 // The pantograph (C++ render::pantograph), in metres above the rail top.
 const Panto = {
@@ -62,6 +64,7 @@ export class TrainMesh {
   private readonly carLength: number;
   /** The driver's desk, only in the player's train. */
   private readonly cab: CabInterior | null = null;
+  private readonly doors: { mesh: THREE.Object3D; side: number; slide: number }[] = [];
 
   constructor(
     private readonly lengthMeters: number,
@@ -86,6 +89,7 @@ export class TrainMesh {
         return built;
       };
       keep(parts.body);
+      for (const leaf of parts.doorLeaves) this.doors.push({ mesh: keep(leaf.builder), side: leaf.side, slide: leaf.slide });
       this.dieselParts.push(keep(parts.dieselRoof));
       if (parts.frontNose) frontNose = keep(parts.frontNose);
       if (parts.frontNoseFromCab) frontNoseFromCab = keep(parts.frontNoseFromCab);
@@ -134,7 +138,7 @@ export class TrainMesh {
   }
 
   /** The cab instruments show the run's state. */
-  updateCab(run: RailwaySimulation): void {
+  updateCab(run: CabView): void {
     this.cab?.update(run);
   }
 
@@ -151,6 +155,20 @@ export class TrainMesh {
     for (const part of this.dieselParts) part.visible = !train.electric;
     this.pantograph.visible = train.electric;
     if (train.electric) this.placePantograph(train.pantographHeight);
+  }
+
+  /**
+   * The doors on one side of the train (+1: right in the train's own frame, which is the right of
+   * the travel direction) open by `fraction` (0 shut, 1 open): plug doors first swing out of the
+   * body, then slide along it.
+   */
+  setDoors(side: number, fraction: number): void {
+    const out = Math.min(fraction / 0.3, 1);
+    const along = Math.max((fraction - 0.3) / 0.7, 0);
+    for (const door of this.doors) {
+      const open = door.side === side ? 1 : 0;
+      door.mesh.position.set(door.slide * DoorSlide * along * open, 0, door.side * DoorPlugOut * out * open);
+    }
   }
 
   dispose(): void {

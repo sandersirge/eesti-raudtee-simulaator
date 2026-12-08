@@ -5,12 +5,12 @@ import {
   distanceAhead,
   Eastbound,
   NoId,
-  RailwaySimulation,
   SignalAspect,
   signalAspectShortName,
   signalTypeName,
 } from '@raudtee/simulation';
 import { canvas2d, canvasTexture } from './geometry';
+import { CabView } from './scene-view';
 
 // The three live screens on the cab desk (C++ CabDisplays and constants/CabScreens.hpp), in
 // screen pixels.
@@ -139,7 +139,7 @@ export class CabDisplays {
     this.right = make();
   }
 
-  update(run: RailwaySimulation): void {
+  update(run: CabView): void {
     const now = run.simulationTimeSeconds;
     if (now - this.lastDrawSeconds < RedrawIntervalSeconds && now >= this.lastDrawSeconds) return;
     this.lastDrawSeconds = now;
@@ -158,7 +158,7 @@ export class CabDisplays {
   }
 
   /** The route list for the line, like the timetable display on the left of the desk. */
-  private drawLeft(c: CanvasRenderingContext2D, run: RailwaySimulation): void {
+  private drawLeft(c: CanvasRenderingContext2D, run: CabView): void {
     fill(c, 0, 0, Width, Height, Colors.routeBackground);
     titleBar(c, Labels.routeTitle);
 
@@ -167,13 +167,14 @@ export class CabDisplays {
     const train = run.playerTrain;
     const track = run.track;
     const eastbound = train.direction === Eastbound;
+    const start = run.startClockSeconds;
     const stopTime = (name: string): string => {
       const stop = run.timetable.stops.find((s) => s.name === name);
       if (!stop) return '';
       if (stop.arrivalSeconds !== null && stop.departureSeconds !== null)
-        return `${clockText(stop.arrivalSeconds)}–${clockText(stop.departureSeconds)}`;
-      if (stop.departureSeconds !== null) return Labels.departsAt + clockText(stop.departureSeconds);
-      if (stop.arrivalSeconds !== null) return Labels.arrivesAt + clockText(stop.arrivalSeconds);
+        return `${clockText(stop.arrivalSeconds, false, start)}–${clockText(stop.departureSeconds, false, start)}`;
+      if (stop.departureSeconds !== null) return Labels.departsAt + clockText(stop.departureSeconds, false, start);
+      if (stop.arrivalSeconds !== null) return Labels.arrivesAt + clockText(stop.arrivalSeconds, false, start);
       return '';
     };
     interface Row {
@@ -221,11 +222,11 @@ export class CabDisplays {
       ink = Colors.ink;
     }
     text(c, punctuality, 19, 14, 328, ink);
-    text(c, clockText(run.simulationTimeSeconds, true), 19, RightEdgeX, 328, Colors.ink, 'right');
+    text(c, clockText(run.simulationTimeSeconds, true, run.startClockSeconds), 19, RightEdgeX, 328, Colors.ink, 'right');
   }
 
   /** The next signal and what the train protection allows. */
-  private drawCentre(c: CanvasRenderingContext2D, run: RailwaySimulation): void {
+  private drawCentre(c: CanvasRenderingContext2D, run: CabView): void {
     fill(c, 0, 0, Width, Height, Colors.signalBackground);
     titleBar(c, Labels.signalTitle);
     const protection = run.protectionStatus;
@@ -266,7 +267,7 @@ export class CabDisplays {
   }
 
   /** A speed dial in the style of a driver machine interface. */
-  private drawRight(c: CanvasRenderingContext2D, run: RailwaySimulation): void {
+  private drawRight(c: CanvasRenderingContext2D, run: CabView): void {
     fill(c, 0, 0, Width, Height, Colors.dialBackground);
     const speed = run.playerTrain.speedKmh;
     const permitted = run.protectionStatus.permittedSpeedKmh;

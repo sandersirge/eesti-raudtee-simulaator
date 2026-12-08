@@ -13,10 +13,12 @@ packages/
 ```
 
 - **`packages/simulation`** (`@raudtee/simulation`) on raamistikust sõltumatu. Seda saab kasutada nii brauseris kui ka hilisemas Node'i taustaserveris, näiteks sõidu tulemuse kontrollimiseks serveris. Testid on Vitestiga.
-  - `RailwaySimulation` on üks sõit tervikuna: mõlemad rongid, foorid, tsentraliseerimine, ALS, dispetšer, ülesõit ja juhi kohustused. Juhuslikkus tuleb seemnest (`Random`), nii et sama seemnega sõitu saab korrata ka serveris.
+  - `RailwaySimulation` on üks sõit tervikuna: mõlemad rongid, foorid, tsentraliseerimine, ALS, ülesõit ja juhi kohustused. Juhuslikkus tuleb seemnest (`Random`), nii et sama seemnega sõitu saab korrata ka serveris.
+  - Sõidu osad on eraldi moodulites ja näevad teineteisest vaid hädavajalikku: `Dispatcher` (jaama dispetšer), `TrafficDriver` (eesolev rong ja selle automaatne juht), `PantographSparks` (sädemed), `rail-network` (rongide teekond, suletud otsad, rööbasahelad), `TrainDoors` ja `Passengers` (uksed ja reisijad) ning `weather` (ilm, sademed ja rööbaste haardumine).
 - **`apps/web`** on Angulari rakendus.
   - `simulation/SimulationService` hoiab kange, käitab `RailwaySimulation`it ja annab oleku signaalidena paneelidele.
-  - `rendering/SceneRenderer` joonistab maailma three.js-iga. `rendering/flirt-model` on Stadler FLIRTi mudel, `rendering/cab-interior` juhipult ja `rendering/landscape` maastik.
+  - `rendering/SceneRenderer` joonistab maailma three.js-iga. Stseen koosneb sõltumatutest kihtidest (`SceneLayer`): atmosfäär, maastik, rada, foorid, märgid, ülesõit, perroonid, rongid, esituled, vooluvõtturi kuma ja sademed. Iga kiht ehitatakse korra ja liigub siis sõidu kirjutuskaitstud vaate (`SceneView`) järgi, simulatsiooni sisemust nägemata. `rendering/flirt/` on Stadler FLIRTi mudel (mõõdud, vagun, nina, haakeseadis), `rendering/cab-interior` juhipult ja `rendering/landscape/` maastik (mets, talud, paigutus, tükid).
+  - `game/` on mänguekraan: `Game` paneb paneelid kokku, `GameLoop` käitab kaadreid, `key-bindings` on klahvide tabel ja `debug-options` loeb aadressi silumisvalikud.
   - `audio/SoundEffects` teeb helid Web Audio API-ga.
   - `hud/` on paneelide komponendid.
 - Taustaserveri lisamine: loo `apps/api` (nt NestJS või Express) ja lisa see juurkataloogi `package.json` faili `workspaces` loendisse. Simulatsiooni tuuma saab sealt importida kui `@raudtee/simulation`.
@@ -36,6 +38,8 @@ npm run build       # tootmisversioon kausta dist/web
 - **W** / **S**: jõuveokang üles või alla (OFF–MAX). Kange saab ka hiirega klõpsata.
 - **E** / **D**: pidurikang tugevamaks või nõrgemaks (VABASTUS, B1–B3, HÄDA).
 - **H** / **J** (all hoides): vile, kõrge või madal toon. Vilemärgi juures tuleb vilet anda veidi enne märki või kuni 300 m pärast seda.
+- **O**: uksed. Seistes perrooni ääres avanevad uksed perrooni poolel; uuesti vajutades sulguvad. Kui uksed on lahti, on veojõud blokeeritud.
+- **L**: kaugtuled sisse või välja.
 - **P**: vooluvõttur alla või üles. Tõstmine võtab 6 s ja langetamine 2,5 s. Veojõudu on ainult siis, kui vooluvõttur on juhtmel.
 - **Tühik**: valvsusnupp. Kui sõidu ajal valvsust ei kinnitata, rakendab ohutusseade hädapiduri.
 - **K**: kutsesignaal. Toimib ainult siis, kui rong seisab punase jaamafoori ees, millel on kutsesignaali tuli. Pärast seda kehtib kuni järgmise foorini piirkiirus 20 km/h.
@@ -45,11 +49,11 @@ npm run build       # tootmisversioon kausta dist/web
 - **Hiir**: väljas lohistamine pöörab kaamerat ümber rongi ja ratas suumib. Kabiinis lohistamine pöörab pead, ratas muudab vaatenurka ja topeltklõps vaatab jälle otse ette.
 - **N**: uus juhuslik sõit.
 
-Sõidul on sõiduplaan: väljumine lähtejaamast, peatus Laanemäe ooteplatvormil ja saabumine sihtjaama. Peatuda tuleb esimese vaguni peatuskoha märgi juures ja väljuda mitte enne graafikut. Sõidu lõpus annab hindeleht 100 punktist hinde. Punkte võtavad maha kokkupõrked, punase foori möödasõidud, vahele jäetud peatused, kiiruse ületamine, vile andmata jätmine, õhkvahemiku ja neutraalsektsiooni vead, ebatäpne peatumine ja hilinemine.
+Sõidul on sõiduplaan: väljumine lähtejaamast, peatus Laanemäe ooteplatvormil ja saabumine sihtjaama. Ekraani vasakus servas on sõiduplaan liinigraafikuna: peatused vahemaade järgi, iga peatuse graafikujärgsed ja tegelikud ajad ning rong liinil liikumas. Peatuda tuleb esimese vaguni peatuskoha märgi juures ja väljuda mitte enne graafikut. Igas peatuses tuleb avada uksed, oodata, kuni reisijad on väljunud ja sisenenud, ning uksed sulgeda; perroonil näeb ootavaid reisijaid. Sõit lõpeb, kui sihtjaamas on kõik reisijad väljunud. Sõidu lõpus annab hindeleht 100 punktist hinde. Punkte võtavad maha kokkupõrked, punase foori möödasõidud, vahele jäetud peatused, kiiruse ületamine, avamata uksed, perroonile jäänud reisijad, veojõu andmine avatud ustega, vile andmata jätmine, õhkvahemiku ja neutraalsektsiooni vead, ebatäpne peatumine ja hilinemine.
 
-Iga sõit on juhuslik: lähtekoht (Näidisjaama või Metsaküla tee 1 või 2), ilm (selge, vine, pilves, udu, härmatis), ajutine kiirusepiirang koos hoiatusega, eesoleva rongi tee ja seisuajad, õhkvahemiku näidik ning ülesõidule kinni jääv auto. Kõik see tuleb seemnest, mis on näha ülemisel ribal.
+Iga sõit on juhuslik: lähtekoht (Näidisjaama või Metsaküla tee 1 või 2), ilm (selge, vine, pilves, udu, härmatis, vihm, lumesadu), kellaaeg (enamasti päeval, vahel hämaras või öösel), ajutine kiirusepiirang koos hoiatusega, eesoleva rongi tee ja seisuajad, õhkvahemiku näidik ning ülesõidule kinni jääv auto. Kõik see tuleb seemnest, mis on näha ülemisel ribal.
 
-Silumiseks: `?seed=1234` kordab sõitu, `?scenario=0`…`3` valib lähtekoha ja `?plain=1` annab lihtsa näidissõidu ilma juhuslikkuseta. `?weather=fog` seab ilma (`clear`, `hazy`, `overcast`, `fog`, `frost`). `?at=2600` paneb rongi esiotsa peateel sellele kaugusele (meetrites) ja `?view=cab` avab vaate kabiinist. `?airgap=1` lülitab õhkvahemiku näidiku sisse ja `?stall=60` jätab auto ülesõidule seisma (sekundites). `?score=1` näitab kohe hindelehte. Näide: `http://localhost:4200/?at=2900&view=cab&stall=999`.
+Silumiseks: `?seed=1234` kordab sõitu, `?scenario=0`…`3` valib lähtekoha ja `?plain=1` annab lihtsa näidissõidu ilma juhuslikkuseta. `?weather=fog` seab ilma (`clear`, `hazy`, `overcast`, `fog`, `frost`, `rain`, `snow`) ja `?hour=22` kellaaja, millal sõit algab. `?at=2600` paneb rongi esiotsa peateel sellele kaugusele (meetrites) ja `?view=cab` avab vaate kabiinist. `?airgap=1` lülitab õhkvahemiku näidiku sisse ja `?stall=60` jätab auto ülesõidule seisma (sekundites). `?score=1` näitab kohe hindelehte. Näide: `http://localhost:4200/?at=2900&view=cab&stall=999`.
 
 ## Porditud osad
 
@@ -60,3 +64,8 @@ Silumiseks: `?seed=1234` kordab sõitu, `?scenario=0`…`3` valib lähtekoha ja 
 - [x] Eesolev rong, juhuslikud sõidud, ilm (`RailwaySimulation`, `Random`). Eesolev rong sõidab fooride järgi läbi Näidisjaama tee 1 või 2 kaudu haruliinile või Metsakülla, peatub ooteplatvormil ja ilmub hiljem uuesti. Vaates on mõlemad rongid, ilm (taevas, udu, valgus), ajutise piirangu hoiatustahvlid ja ohtliku koha märgid ning härmatisega vooluvõtturi sädemed.
 - [x] Sõiduplaan, täpsus ja juhi hinne (`Timetable`, `scoreRun`). Ekraanil on kell, järgmine peatus koos väljumis- või saabumisajaga ning hilinemine. Sõit lõpeb, kui rong seisab sihtjaama platvormil. Siis näidatakse hindelehte: punktid, hinne, sõidu aeg ja pikkus ning iga viga koos mahaarvatud punktidega.
 - [x] FLIRTi mudel, maastik, helid. Rong on kolmevaguniline Elroni FLIRT ninade, tulede, uste, pöördvankrite ja liigendatud vooluvõtturiga; ninade all on Scharfenbergi automaathaakeseadis (lõõtsaga tõmbevarras, juhtkoonuse ja lehtriga esiplaat, õhuühendused, kollase kaanega elektrikontaktide kast, lahtihaakimise hoob ja pidurivoolik); diiselrongil on katusel jahuti ja väljalasketoru. Juhtimiskangid liiguvad ekraanil sujuvalt. Kabiinis on juhipult kolme elava ekraaniga (sõiduplaan, järgmine foor, spidomeeter), rõhumõõturid, vedurifoor, märgutuled ja kangid. Maastikul on mets (kuused, männid, kased, lepad) koos raiesmike, põõsaste ja rohututtidega, talud, küla Metsaküla taga, kauge metsaserv ning jaamahooned ja ooteplatvormi ootekoda. Helid: kahetooniline vile, ülesõidu kell, valvsusseadme häire, vedurifoori hoiatus, hädapiduri sisin, mootor ja rataste müra, kaarlahendus, sädemed ja vooluvõtturi liikumine. Brauser lubab heli alles pärast esimest klahvivajutust või klõpsu.
+
+## Öö, vihm ja lumi
+
+Kellaaeg muudab taevast, päikest ja valgust: koidikul ja õhtul on valgus soe, öösel on taevas tume ja nähtavus väiksem. Öösel valgustavad rongi esituled teed (lähi- või kaugtuled, **L**), valgusvihk paistab udus, vihmas ja lumes, ning perroonide laternad süttivad. Vihmas langevad vihmatriibud ja lumesajus helbed. Märgadel, härmas või lumistel rööbastel on haardumine väiksem ja muutub piki liini: rattad libisevad kiirendades ja pidurdades (ekraanil „RATTAD LIBISEVAD“), libisemiskaitse hoiab need haardumise piiril ja pidurdusteekond pikeneb. Hädapidur kasutab ka magnetrööpapidureid, mis haardumisest ei sõltu.
+

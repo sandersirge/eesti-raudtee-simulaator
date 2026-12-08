@@ -27,6 +27,12 @@ export interface DriverRecord {
   missedStops: number;
   /** Left a stop before the timetable. */
   earlyDepartures: number;
+  /** Left a stop without opening the doors. */
+  doorsNotOpened: number;
+  /** Closed the doors and left while passengers still waited to board. */
+  passengersLeftBehind: number;
+  /** Asked for traction with the doors open (the interlock held the train). */
+  tractionWithDoorsOpen: number;
   /** How late the train arrived at the destination (negative: early); null if not known. */
   arrivalDelaySeconds: number | null;
   /**
@@ -51,6 +57,9 @@ export const emptyDriverRecord = (): DriverRecord => ({
   needlessEmergencyBrakes: 0,
   missedStops: 0,
   earlyDepartures: 0,
+  doorsNotOpened: 0,
+  passengersLeftBehind: 0,
+  tractionWithDoorsOpen: 0,
   arrivalDelaySeconds: null,
   stopErrorMeters: null,
   seconds: 0,
@@ -89,6 +98,9 @@ export function scoreRun(record: DriverRecord): DriverScore {
   deduct(record.protectionInterventions, C.InterventionPenalty, 'Kiiruse ületamine: ALS rakendas hädapiduri');
   deduct(record.airGapArcs, C.AirGapArcPenalty, 'Õhkvahemik tõstetud vooluvõtturiga');
   deduct(record.earlyDepartures, C.EarlyDeparturePenalty, 'Väljumine enne graafikut');
+  deduct(record.doorsNotOpened, C.DoorsNotOpenedPenalty, 'Uksed jäid peatuses avamata');
+  deduct(record.passengersLeftBehind, C.PassengersLeftBehindPenalty, 'Reisijad jäid perroonile');
+  deduct(record.tractionWithDoorsOpen, C.TractionWithDoorsOpenPenalty, 'Veojõud avatud ustega');
   deduct(record.neutralSectionArcs, C.NeutralSectionArcPenalty, 'Neutraalsektsiooni veojõuga');
   deduct(record.vigilanceBrakes, C.VigilanceBrakePenalty, 'Valvsust ei kinnitatud');
   deduct(record.missedWhistles, C.MissedWhistlePenalty, 'Vile andmata vilemärgi juures');
@@ -105,7 +117,10 @@ export function scoreRun(record: DriverRecord): DriverScore {
       let cost = off <= C.GoodStopMeters ? C.GoodStopPenalty : off <= C.FairStopMeters ? C.FairStopPenalty : C.PoorStopPenalty;
       if (error > 0) cost *= C.OvershootFactor;
       points -= cost;
-      lines.push({ text: `Peatus ${meters(off)} ${error > 0 ? 'üle' : 'enne'} peatuskoha märgi`, points: -cost });
+      lines.push({
+        text: `Peatus ${meters(off)} ${error > 0 ? 'üle' : 'enne'} peatuskoha märgi`,
+        points: -cost,
+      });
     }
   }
 
@@ -124,6 +139,12 @@ export function scoreRun(record: DriverRecord): DriverScore {
   const clamped = Math.min(Math.max(points, 0), C.MaxScore);
   if (lines.length === 0) lines.push({ text: 'Vigu ei olnud', points: 0 });
   const grade =
-    clamped >= C.ExcellentScore ? 'Suurepärane' : clamped >= C.GoodScore ? 'Hea' : clamped >= C.FairScore ? 'Rahuldav' : 'Vajab harjutamist';
+    clamped >= C.ExcellentScore
+      ? 'Suurepärane'
+      : clamped >= C.GoodScore
+        ? 'Hea'
+        : clamped >= C.FairScore
+          ? 'Rahuldav'
+          : 'Vajab harjutamist';
   return { points: clamped, grade, lines };
 }

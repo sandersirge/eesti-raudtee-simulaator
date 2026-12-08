@@ -1,4 +1,4 @@
-import { CabAspect, RailwaySimulation } from '@raudtee/simulation';
+import { CabAspect, DoorState, RailwaySimulation } from '@raudtee/simulation';
 
 // Sound settings (C++ app/SoundSettings.hpp). Volumes are SFML volumes (0-100), frequencies in
 // hertz.
@@ -238,6 +238,14 @@ class LoopingSound {
  * in code; recordings in public/sounds replace some when present. Browsers start sound only
  * after the user has pressed a key or clicked, so `unlock` is called from those events.
  */
+/** The doors' sounds: the air of the plug doors, the closing warning and the lock. */
+const DoorAirVolume = 45;
+const DoorAirPitch = 1.5;
+const DoorWarningVolume = 40;
+const DoorWarningPitch = 1.35;
+const DoorLockVolume = 35;
+const DoorLockPitch = 1.6;
+
 export class SoundEffects {
   private context: AudioContext | null = null;
   private buffers: Buffers | null = null;
@@ -257,6 +265,7 @@ export class SoundEffects {
   private sparkVariation = 0;
   private lastHighHorn = false;
   private lastLowHorn = false;
+  private lastDoors = DoorState.Closed;
 
   /** Starts the sound on the first key press or click (browsers allow no sound before one). */
   unlock(): void {
@@ -342,6 +351,13 @@ export class SoundEffects {
       this.play('pantographAir', PantographAirVolume, train.pantographRaised ? 1 : PantographLowerAirPitch);
     const height = train.pantographHeight;
     if ((height >= 1 && this.lastPantographHeight < 1) || (height <= 0 && this.lastPantographHeight > 0)) this.play('clunk', ClunkVolume);
+    // The doors: air as they open, the warning tone as they start to close, a thud as they lock.
+    const doors = run.doors.state;
+    if (doors !== this.lastDoors) {
+      if (doors === DoorState.Opening) this.play('pantographAir', DoorAirVolume, DoorAirPitch);
+      if (doors === DoorState.Closing) this.play('alert', DoorWarningVolume, DoorWarningPitch);
+      if (doors === DoorState.Closed) this.play('clunk', DoorLockVolume, DoorLockPitch);
+    }
     this.remember(run);
   }
 
@@ -358,6 +374,7 @@ export class SoundEffects {
     this.lastSparkCount = run.sparkCount;
     this.lastPantographRaised = run.playerTrain.pantographRaised;
     this.lastPantographHeight = run.playerTrain.pantographHeight;
+    this.lastDoors = run.doors.state;
   }
 
   /** Plays a sound once; playing it again restarts it, as an SFML sound does. */

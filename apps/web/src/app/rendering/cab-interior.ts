@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { CabAspect, RailwaySimulation } from '@raudtee/simulation';
+import { CabAspect } from '@raudtee/simulation';
 import { CabDisplays } from './cab-displays';
 import { GeometryBuilder, Rgb, Vec3 } from './geometry-builder';
+import { CabView } from './scene-view';
 
 // The FLIRT driver's desk (C++ constants/Cab.hpp), in metres. Distances "behind front" are
 // measured back from the train's front tip. Items on the desk and the instrument panel lie on
@@ -346,7 +347,7 @@ export class CabInterior {
     this.group.add(this.dynamic);
   }
 
-  update(run: RailwaySimulation): void {
+  update(run: CabView): void {
     if (!this.group.visible) return;
     this.displays.update(run);
     const protection = run.protectionStatus;

@@ -11,6 +11,11 @@ import {
 import { Direction, Eastbound, Westbound } from './track';
 import { NoControls, TrainControls } from './train-controls';
 
+/** Anti-slip and wheel slide protection keep the wheels at this share of the grip. */
+const SlideProtectionShare = 0.85;
+/** The magnetic track brakes, applied with the emergency brake. */
+const TrackBrakeMetersPerSecondSquared = 0.6;
+
 const clamp = (value: number, low: number, high: number): number => Math.min(Math.max(value, low), high);
 
 /** A train on the line: its position (by the front), speed and pantograph. */
@@ -19,6 +24,9 @@ export class Train {
   private electricValue = true;
   private pantographRaisedValue = true;
   private pantographHeightValue = 1;
+  /** The most the wheels can pass to the rail (m/s^2); beyond it they slip or slide. */
+  private adhesionLimitValue = Infinity;
+  private wheelSlipValue = false;
 
   constructor(
     readonly name: string,
@@ -34,24 +42,45 @@ export class Train {
     this.pantographHeightValue = this.pantographRaisedValue
       ? Math.min(1, this.pantographHeightValue + delta / PantographRaiseSeconds)
       : Math.max(0, this.pantographHeightValue - delta / PantographLowerSeconds);
-    const traction =
-      this.electricValue && !this.pantographOnWire ? 0 : clamp(Math.trunc(controls.tractionNotch), 0, MaxTractionNotch);
+    const traction = this.electricValue && !this.pantographOnWire ? 0 : clamp(Math.trunc(controls.tractionNotch), 0, MaxTractionNotch);
     const brake = clamp(Math.trunc(controls.brakeNotch), 0, EmergencyBrakeNotch);
     let speed = this.speedKmhValue / KmhPerMeterPerSecond;
-
+    const limit = this.adhesionLimitValue;
+    this.wheelSlipValue = false;
     if (brake > 0) {
-      speed = Math.max(0, speed - BrakeRatesMetersPerSecondSquared[brake] * delta);
+      // Past the grip the wheels slide; the wheel slide protection keeps them turning, at a little
+      // below the limit. The emergency brake adds the magnetic track brakes, which need no grip.
+      let rate = BrakeRatesMetersPerSecondSquared[brake];
+      if (rate > limit) {
+        this.wheelSlipValue = speed > 0;
+        rate = limit * SlideProtectionShare;
+        if (brake === EmergencyBrakeNotch)
+          rate = Math.min(BrakeRatesMetersPerSecondSquared[brake], rate + TrackBrakeMetersPerSecondSquared);
+      }
+      speed = Math.max(0, speed - rate * delta);
     } else if (traction > 0) {
-      speed = Math.min(
-        this.maxSpeedKmh / KmhPerMeterPerSecond,
-        speed + MaximumAccelerationMetersPerSecondSquared * (traction / MaxTractionNotch) * delta,
-      );
+      // Past the grip the wheels spin; the anti-slip control takes the power back.
+      let acceleration = MaximumAccelerationMetersPerSecondSquared * (traction / MaxTractionNotch);
+      if (acceleration > limit) {
+        this.wheelSlipValue = true;
+        acceleration = limit * SlideProtectionShare;
+      }
+      speed = Math.min(this.maxSpeedKmh / KmhPerMeterPerSecond, speed + acceleration * delta);
     } else {
       speed = Math.max(0, speed - CoastingDecelerationMetersPerSecondSquared * delta);
     }
 
     this.speedKmhValue = speed * KmhPerMeterPerSecond;
     return speed * delta;
+  }
+
+  /** The grip of the rail under the train (m/s^2 the wheels can pass); Infinity: no limit. */
+  setAdhesionLimit(limit: number): void {
+    this.adhesionLimitValue = limit;
+  }
+  /** The wheels slipped (under power) or slid (braking) this step. */
+  get wheelSlip(): boolean {
+    return this.wheelSlipValue;
   }
 
   setPositionMeters(position: number): void {

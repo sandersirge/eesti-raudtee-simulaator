@@ -88,8 +88,13 @@ describe('SimulationService', () => {
   it('publishes the timetable and, at the end of the run, the score', () => {
     const service = TestBed.inject(SimulationService);
     service.newRun({ randomize: false });
-    expect(service.state().timetable.clock).toBe('12:00:00');
-    expect(service.state().timetable.next).toBe('Näidisjaam välj. 12:01');
+    const graph = service.state().graph;
+    expect(graph.clock).toBe('12:00:00');
+    expect(graph.stops.map((s) => s.name)).toEqual(['Näidisjaam', 'Laanemäe', 'Metsaküla']);
+    expect(graph.stops[0].planned).toBe('välj. 12:01');
+    expect(graph.stops[0].state).toBe('current');
+    expect(graph.atStop).toBe(true);
+    expect(graph.waiting).toBeGreaterThan(0);
     expect(service.state().score).toBeNull();
 
     service.finishRun({ spads: 1 });

@@ -1,5 +1,6 @@
 export * from './block-signalling';
 export * from './constants';
+export * from './doors';
 export * from './driver-duties';
 export * from './driver-score';
 export * from './interlocking';
@@ -15,3 +16,4 @@ export * from './train';
 export * from './train-controls';
 export * from './train-protection';
 export * from './turnout-geometry';
+export * from './weather';

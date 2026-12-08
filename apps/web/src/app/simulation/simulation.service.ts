@@ -1,7 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 import {
-  clockText,
-  delayText,
+  DoorState,
   DriverRecord,
   DriverScore,
   EmergencyBrakeNotch,
@@ -22,6 +21,7 @@ import {
   weatherName,
 } from '@raudtee/simulation';
 import { HudBoxes, hudBoxes } from '../hud/hud-boxes';
+import { emptyTimetableGraph, TimetableGraphState, timetableGraph } from '../hud/timetable-graph-state';
 
 /** The signal the player's train runs to next. */
 export interface NextSignal {
@@ -42,19 +42,21 @@ export interface CrossingState {
   obstacle: boolean;
 }
 
-/** The timetable as the panel shows it. */
-export interface TimetableState {
-  /** The run's clock, "12:03:41". */
-  clock: string;
-  /** The next stop and its time, e.g. "Laanemäe saab. 12:06", or empty after the destination. */
-  next: string;
-  /** "Graafikus", "Hilineb +1:20" or "Ees -0:45". */
-  punctuality: string;
-  late: boolean;
+/** The passenger doors as the panels show them. */
+export interface DoorsState {
+  state: DoorState;
+  /** 0 shut .. 1 open. */
+  openFraction: number;
+  /** "suletud", "avanevad", "avatud" or "sulguvad". */
+  text: string;
 }
 
-/** Within this the train counts as on time on the panel (C++ OnTimeToleranceSeconds). */
-const OnTimeToleranceSeconds = 30;
+const DoorTexts: Record<DoorState, string> = {
+  [DoorState.Closed]: 'suletud',
+  [DoorState.Opening]: 'avanevad',
+  [DoorState.Open]: 'avatud',
+  [DoorState.Closing]: 'sulguvad',
+};
 
 /** A snapshot of the run for the view and the panels. */
 export interface RunState {
@@ -70,6 +72,14 @@ export interface RunState {
   /** Travel direction: 1 eastbound, -1 westbound. */
   direction: number;
   pantographHeight: number;
+  /** "üleval", "tõuseb", "all" or "langeb". */
+  pantographText: string;
+  doors: DoorsState;
+  /** The wheels slip or slide on poor rail. */
+  wheelSlip: boolean;
+  highBeam: boolean;
+  /** The time of day, hours 0-24. */
+  hour: number;
   timeSeconds: number;
   protection: ProtectionStatus;
   nextSignal: NextSignal | null;
@@ -86,12 +96,19 @@ export interface RunState {
   /** The player's train ran into the traffic train or the car on the crossing. */
   collided: boolean;
   trafficActive: boolean;
-  timetable: TimetableState;
+  /** The timetable and the line graph on the left. */
+  graph: TimetableGraphState;
   /** The next signal, speed sign and action, for the boxes at the top right. */
   boxes: HudBoxes;
   /** The score sheet, once the run has ended at the destination. */
   score: DriverScore | null;
   record: Readonly<DriverRecord>;
+}
+
+/** "üleval", "tõuseb", "all" or "langeb". */
+function pantographText(raised: boolean, height: number): string {
+  if (raised) return height >= 1 ? 'üleval' : 'tõuseb';
+  return height <= 0 ? 'all' : 'langeb';
 }
 
 /** A fresh seed for a random run. */
@@ -164,6 +181,19 @@ export class SimulationService {
     this.publish();
   }
 
+  /** The door button: opens on the platform side at a stop, or closes. */
+  toggleDoors(): boolean {
+    const done = this.simulation.toggleDoors();
+    this.publish();
+    return done;
+  }
+
+  /** Full or dipped headlights. */
+  toggleHeadlights(): void {
+    this.simulation.setHighBeam(!this.simulation.highBeam);
+    this.publish();
+  }
+
   /** The horn, held down (whistle boards must be answered with it). */
   setHorn(on: boolean): void {
     this.hornOn = on;
@@ -183,6 +213,12 @@ export class SimulationService {
   /** Debug aid: ends the run now and shows the score sheet for what it has recorded so far. */
   finishRun(record: Partial<DriverRecord> = {}): void {
     this.simulation.finishRun({ ...this.simulation.driverRecord, ...record });
+    this.publish();
+  }
+
+  /** Debug aid: the run starts at this hour of the day. */
+  setHour(hour: number): void {
+    this.simulation.setStartHour(hour);
     this.publish();
   }
 
@@ -253,6 +289,11 @@ export class SimulationService {
       speedKmh: train.speedKmh,
       direction: train.direction,
       pantographHeight: train.pantographHeight,
+      pantographText: pantographText(train.pantographRaised, train.pantographHeight),
+      doors: { state: sim.doors.state, openFraction: sim.doors.openFraction, text: DoorTexts[sim.doors.state] },
+      wheelSlip: sim.wheelSlip,
+      highBeam: sim.highBeam,
+      hour: sim.hourOfDay,
       timeSeconds: sim.simulationTimeSeconds,
       protection: { ...sim.protectionStatus },
       nextSignal: next
@@ -283,27 +324,11 @@ export class SimulationService {
       neutralSectionViolations: duties.neutralSectionViolations,
       collided: sim.collided,
       trafficActive: sim.trafficTrainActive,
-      timetable: this.timetableState(),
+      graph: timetableGraph(sim),
       boxes: hudBoxes(sim),
       score: sim.runFinished ? (this.score ??= scoreRun(sim.driverRecord)) : null,
       record: sim.driverRecord,
     });
-  }
-
-  private timetableState(): TimetableState {
-    const sim = this.simulation;
-    const timetable = sim.timetable;
-    let next = '';
-    const stop = timetable.stops[timetable.currentStop];
-    if (stop) {
-      if (timetable.atStop && stop.departureSeconds !== null) next = `${stop.name} välj. ${clockText(stop.departureSeconds)}`;
-      else if (stop.arrivalSeconds !== null) next = `${stop.name} saab. ${clockText(stop.arrivalSeconds)}`;
-    }
-    const delay = sim.delaySeconds;
-    let punctuality = 'Graafikus';
-    if (delay >= OnTimeToleranceSeconds) punctuality = `Hilineb ${delayText(delay)}`;
-    else if (delay <= -OnTimeToleranceSeconds) punctuality = `Ees ${delayText(delay)}`;
-    return { clock: clockText(sim.simulationTimeSeconds, true), next, punctuality, late: delay >= OnTimeToleranceSeconds };
   }
 
   private snapshotPlaceholder(): RunState {
@@ -318,6 +343,11 @@ export class SimulationService {
       speedKmh: 0,
       direction: 1,
       pantographHeight: 1,
+      pantographText: '',
+      doors: { state: DoorState.Closed, openFraction: 0, text: DoorTexts[DoorState.Closed] },
+      wheelSlip: false,
+      highBeam: false,
+      hour: 12,
       timeSeconds: 0,
       protection: { ...new TrainProtection().status },
       nextSignal: null,
@@ -332,7 +362,7 @@ export class SimulationService {
       neutralSectionViolations: 0,
       collided: false,
       trafficActive: false,
-      timetable: { clock: '', next: '', punctuality: '', late: false },
+      graph: emptyTimetableGraph(),
       boxes: {
         signal: { title: '', station: false, lamps: [0, 0, 0, 0], callOnCapable: false, callOn: 0, beforeEntry: false, plate: [], aspect: null, aspectName: '', distanceMeters: null, speed: '' },
         sign: null,

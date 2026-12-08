@@ -149,9 +149,9 @@ export class Timetable {
 
 const two = (n: number) => String(n).padStart(2, '0');
 
-/** "12:05" (or "12:05:07") for a time of the run in simulation seconds. */
-export function clockText(timeSeconds: number, withSeconds = false): string {
-  const clock = StartClockSeconds + Math.floor(timeSeconds);
+/** "12:05" (or "12:05:07") for a time of the run in simulation seconds, the run starting at startClockSeconds. */
+export function clockText(timeSeconds: number, withSeconds = false, startClockSeconds = StartClockSeconds): string {
+  const clock = startClockSeconds + Math.floor(timeSeconds);
   const hm = `${two(Math.floor(clock / 3600) % 24)}:${two(Math.floor(clock / 60) % 60)}`;
   return withSeconds ? `${hm}:${two(clock % 60)}` : hm;
 }

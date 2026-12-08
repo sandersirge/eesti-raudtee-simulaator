@@ -63,8 +63,8 @@ describe('timetable', () => {
 
 /**
  * Drives the whole line like a careful driver: within the permitted speed, coasting through the
- * neutral section, stopping at each timetabled stop's board and leaving on time (or, with
- * keepTimetable off, at once).
+ * neutral section, stopping at each timetabled stop's board, letting the passengers off and on and
+ * leaving on time (or, with keepTimetable off, as soon as the doors are closed).
  */
 function driveTimetable(simulation: RailwaySimulation, keepTimetable: boolean): void {
   simulation.setHorn(true);
@@ -94,6 +94,11 @@ function driveTimetable(simulation: RailwaySimulation, keepTimetable: boolean): 
       controls = { tractionNotch: 0, brakeNotch: 0 };
     if (timetable.atStop && index === timetable.currentStop) controls = { tractionNotch: 0, brakeNotch: C.ServiceBrakeNotch }; // waiting for the departure time
     if (simulation.protectionStatus.emergencyBrake && train.speedKmh < 0.1) controls = { tractionNotch: 0, brakeNotch: 4 };
+    // At a stop the doors open for the passengers and close once they are through.
+    const { doors, passengers } = simulation;
+    if (train.speedKmh < 0.1 && passengers.stopIndex >= 0 && !passengers.exchangeDone && doors.closed) simulation.toggleDoors();
+    if (passengers.exchangeDone && doors.open) simulation.toggleDoors();
+    if (!doors.closed) controls = { tractionNotch: 0, brakeNotch: C.ServiceBrakeNotch };
     simulation.update(1 / 60, controls);
   }
 }

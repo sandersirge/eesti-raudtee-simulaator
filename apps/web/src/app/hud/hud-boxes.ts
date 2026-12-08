@@ -4,6 +4,7 @@ import {
   distanceAhead,
   layout,
   LineSpeedKmh,
+  MovingSpeedKmh,
   RailwaySimulation,
   SignalAspect,
   signalAspectShortName,
@@ -147,27 +148,34 @@ const ActionMemoryMeters = 2000;
 
 /**
  * The action the last sign passed asks for, shown from the moment the train reaches the sign
- * until it is done: the horn after a whistle board, the pantograph down after a lit air gap
+ * until it is done: the horn after a whistle board, the doors at a stop, the pantograph down after a lit air gap
  * indicator and up again after "vooluvõttur üles", the traction off through the neutral section.
  */
 function actionBox(run: RailwaySimulation): ActionBox | null {
   const train = run.playerTrain;
   if (run.duties.whistleDue) return { instruction: 'Anna vilet' };
+  // At a stop: the doors open for the passengers, and shut once they are through.
+  const { doors, passengers } = run;
+  const last = passengers.stopIndex === run.timetable.stops.length - 1;
+  if (passengers.stopIndex >= 0 && train.speedKmh < MovingSpeedKmh) {
+    if (doors.closed && !passengers.exchangeDone) return { instruction: 'Ava uksed' };
+    if (doors.open && passengers.exchangeDone && !last) return { instruction: 'Sulge uksed' };
+  }
   if (!train.electric) return null;
   const d = train.direction;
-  let last: TrackSign | null = null;
-  let lastDistance = -Infinity;
+  let passed: TrackSign | null = null;
+  let passedDistance = -Infinity;
   for (const sign of run.signs) {
     if (sign.direction !== d) continue;
     if (sign.kind !== SignKind.PantographDown && sign.kind !== SignKind.PantographUp && sign.kind !== SignKind.NeutralSection) continue;
     const distance = distanceAhead(train, sign.positionMeters);
-    if (distance <= 0 && distance > -ActionMemoryMeters && distance > lastDistance) {
-      last = sign;
-      lastDistance = distance;
+    if (distance <= 0 && distance > -ActionMemoryMeters && distance > passedDistance) {
+      passed = sign;
+      passedDistance = distance;
     }
   }
-  if (!last) return null;
-  switch (last.kind) {
+  if (!passed) return null;
+  switch (passed.kind) {
     case SignKind.PantographDown:
       return run.airGapIndicatorLit && train.pantographRaised ? { instruction: 'Vooluvõttur alla' } : null;
     case SignKind.PantographUp:
