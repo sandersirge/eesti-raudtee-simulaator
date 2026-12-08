@@ -124,6 +124,8 @@ function generateBuffers(context: BaseAudioContext) {
   let airLow = 0;
   let airLower = 0;
   const clunk = noiseSource(555);
+  const sand = noiseSource(8080);
+  let sandLow = 0;
   return {
     // Horn tones: one second each, whole cycles, so they loop cleanly.
     horn: synthesise(context, 1, (t) => harmonics(t, HornHighHz, HornHighOvertones, 0.9)),
@@ -185,6 +187,12 @@ function generateBuffers(context: BaseAudioContext) {
       const envelope = Math.min(t / 0.08, 1) * Math.exp(-2.2 * t);
       return 1.8 * (airLow - airLower) * envelope * edges(t, PantographAirSeconds, 0.05);
     }),
+    // Sanding: the air blowing sand under the wheels, a soft high hiss (one second, looped).
+    sand: synthesise(context, 1, (t) => {
+      const n = sand.next();
+      sandLow += 0.3 * (n - sandLow);
+      return 0.8 * (n - sandLow) * (0.85 + 0.15 * Math.sin(TwoPi * 3 * t)) * edges(t, 1, 0.02);
+    }),
     // The clunk: a dull knock, a low tone and a short click.
     clunk: synthesise(
       context,
@@ -231,13 +239,6 @@ class LoopingSound {
   }
 }
 
-/**
- * Cab and lineside sounds (after the C++ SoundEffects): the two-tone horn and its button, the
- * level crossing bell, the vigilance alarm, the cab signal alert, the emergency brake hiss, the
- * arc, sparks and movement of the pantograph, and the running train. The sounds are generated
- * in code; recordings in public/sounds replace some when present. Browsers start sound only
- * after the user has pressed a key or clicked, so `unlock` is called from those events.
- */
 /** The doors' sounds: the air of the plug doors, the closing warning and the lock. */
 const DoorAirVolume = 45;
 const DoorAirPitch = 1.5;
@@ -245,11 +246,20 @@ const DoorWarningVolume = 40;
 const DoorWarningPitch = 1.35;
 const DoorLockVolume = 35;
 const DoorLockPitch = 1.6;
+/** The sanders blowing. */
+const SandVolume = 18;
 
+/**
+ * Cab and lineside sounds (after the C++ SoundEffects): the two-tone horn and its button, the
+ * level crossing bell, the vigilance alarm, the cab signal alert, the emergency brake hiss, the
+ * arc, sparks and movement of the pantograph, and the running train. The sounds are generated
+ * in code; recordings in public/sounds replace some when present. Browsers start sound only
+ * after the user has pressed a key or clicked, so `unlock` is called from those events.
+ */
 export class SoundEffects {
   private context: AudioContext | null = null;
   private buffers: Buffers | null = null;
-  private loops: Record<'horn' | 'hornLow' | 'bell' | 'alarm' | 'motor' | 'rumble', LoopingSound> | null = null;
+  private loops: Record<'horn' | 'hornLow' | 'bell' | 'alarm' | 'motor' | 'rumble' | 'sand', LoopingSound> | null = null;
   private oneShots: Partial<Record<BufferName, AudioBufferSourceNode>> = {};
 
   private hornLevel = 0;
@@ -284,6 +294,7 @@ export class SoundEffects {
       alarm: new LoopingSound(context, () => buffers.alarm),
       motor: new LoopingSound(context, () => buffers.motor),
       rumble: new LoopingSound(context, () => buffers.rumble),
+      sand: new LoopingSound(context, () => buffers.sand),
     };
     for (const name of Recordings) void this.loadRecording(name);
   }
@@ -335,6 +346,7 @@ export class SoundEffects {
     const pace = Math.min(speed / RumbleLineSpeedKmh, 1.2);
     loops.rumble.set(speed > 0.5, RumbleVolumeAtLineSpeed * pace, RumblePitchAtStandstill + RumblePitchPerKmh * speed);
     loops.alarm.set(protection.vigilanceAlarm, AlarmVolume);
+    loops.sand.set(run.sanding, SandVolume);
 
     // One-shots on changes: a more restrictive cab signal, the emergency brake applied, an arc.
     if (protection.cabAspect > this.lastCabAspect && protection.cabAspect !== CabAspect.Green) this.play('alert', AlertVolume);

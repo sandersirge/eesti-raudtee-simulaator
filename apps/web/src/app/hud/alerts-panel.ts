@@ -22,6 +22,11 @@ import { RunState } from '../simulation/simulation.service';
     @if (s.wheelSlip) {
       <div class="alert warning">RATTAD LIBISEVAD</div>
     }
+    @if (s.sanding) {
+      <div class="alert info">LIIVATAMINE · liiva {{ sandPercent() }} %</div>
+    } @else if (s.sandLeft < 0.25) {
+      <div class="alert warning">LIIVA VÄHE · {{ sandPercent() }} %</div>
+    }
     @if (p.vigilanceAlarm) {
       <div class="alert warning">VALVSUS · vajuta tühikut ({{ vigilanceSeconds() }} s)</div>
     }
@@ -50,4 +55,5 @@ import { RunState } from '../simulation/simulation.service';
 export class AlertsPanel {
   readonly state = input.required<RunState>();
   protected readonly vigilanceSeconds = computed(() => Math.ceil(this.state().protection.vigilanceSecondsLeft));
+  protected readonly sandPercent = computed(() => Math.round(this.state().sandLeft * 100));
 }

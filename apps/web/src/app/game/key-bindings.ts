@@ -44,6 +44,13 @@ const Bindings: readonly (KeyBinding & { key?: string; help?: string })[] = [
     release: ({ horns }) => horns.set(false, horns.low),
   },
   { codes: ['KeyJ'], press: ({ horns }) => horns.set(horns.high, true), release: ({ horns }) => horns.set(horns.high, false) },
+  {
+    codes: ['KeyB'],
+    key: 'B',
+    help: 'liiv',
+    press: ({ simulation }) => simulation.setSanding(true),
+    release: ({ simulation }) => simulation.setSanding(false),
+  },
   { codes: ['Space'], key: 'Tühik', help: 'valvsus', press: ({ simulation }) => simulation.confirmVigilance() },
   { codes: ['KeyO'], key: 'O', help: 'uksed', press: ({ simulation }) => simulation.toggleDoors() },
   { codes: ['KeyK'], key: 'K', help: 'kutsesignaal', press: ({ simulation }) => simulation.requestCallOn() },

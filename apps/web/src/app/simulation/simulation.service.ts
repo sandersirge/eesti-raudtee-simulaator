@@ -6,6 +6,7 @@ import {
   EmergencyBrakeNotch,
   emptyDriverRecord,
   layout,
+  LeafPatch,
   MaxTractionNotch,
   NoId,
   ProtectionStatus,
@@ -77,6 +78,9 @@ export interface RunState {
   doors: DoorsState;
   /** The wheels slip or slide on poor rail. */
   wheelSlip: boolean;
+  /** Sand is going under the wheels; how full the sandboxes are (0-1). */
+  sanding: boolean;
+  sandLeft: number;
   highBeam: boolean;
   /** The time of day, hours 0-24. */
   hour: number;
@@ -188,6 +192,12 @@ export class SimulationService {
     return done;
   }
 
+  /** The sanding button, held down. */
+  setSanding(on: boolean): void {
+    this.simulation.setSanding(on);
+    this.publish();
+  }
+
   /** Full or dipped headlights. */
   toggleHeadlights(): void {
     this.simulation.setHighBeam(!this.simulation.highBeam);
@@ -223,6 +233,12 @@ export class SimulationService {
   }
 
   /** Debug aid: the weather of this run. */
+  /** Debug aid: autumn leaves on these stretches of rail. */
+  setLeafPatches(patches: readonly LeafPatch[]): void {
+    this.simulation.setLeafPatches(patches);
+    this.publish();
+  }
+
   setWeather(weather: Weather): void {
     this.simulation.setWeather(weather);
     this.publish();
@@ -292,6 +308,8 @@ export class SimulationService {
       pantographText: pantographText(train.pantographRaised, train.pantographHeight),
       doors: { state: sim.doors.state, openFraction: sim.doors.openFraction, text: DoorTexts[sim.doors.state] },
       wheelSlip: sim.wheelSlip,
+      sanding: sim.sanding,
+      sandLeft: sim.sandLeft,
       highBeam: sim.highBeam,
       hour: sim.hourOfDay,
       timeSeconds: sim.simulationTimeSeconds,
@@ -306,10 +324,10 @@ export class SimulationService {
         : null,
       route: route === NoId ? null : sim.track.routes[route].name,
       automaticDispatcher: sim.automaticDispatcher,
-      // The restriction warning of the run's brief is shown by the sign box instead.
+      // The restriction warnings of the run's brief are shown by the sign box instead.
       message: sim.statusMessage
         .split('\n')
-        .filter((line) => !line.startsWith('HOIATUS:'))
+        .filter((line) => !line.startsWith('HOIATUS: km'))
         .join('\n'),
       crossing: {
         barrierLowered: crossing.barrierLowered,
@@ -346,6 +364,8 @@ export class SimulationService {
       pantographText: '',
       doors: { state: DoorState.Closed, openFraction: 0, text: DoorTexts[DoorState.Closed] },
       wheelSlip: false,
+      sanding: false,
+      sandLeft: 1,
       highBeam: false,
       hour: 12,
       timeSeconds: 0,

@@ -41,6 +41,7 @@ export type SceneView = CabView &
     | 'highBeam'
     | 'doors'
     | 'passengers'
+    | 'leafPatches'
   >;
 
 /** One frame as the parts of the scene see it. */

@@ -15,6 +15,14 @@ import { NoControls, TrainControls } from './train-controls';
 const SlideProtectionShare = 0.85;
 /** The magnetic track brakes, applied with the emergency brake. */
 const TrackBrakeMetersPerSecondSquared = 0.6;
+/**
+ * Sand blown in front of the leading wheels gives grip back on poor rail (wet, leaves, ice), up
+ * to about what fair rail gives; the sandboxes hold this many seconds of sanding. The emergency
+ * brake sands by itself.
+ */
+const SandGainMetersPerSecondSquared = 0.8;
+const SandedGripCap = 2.2;
+export const SandCapacitySeconds = 120;
 
 const clamp = (value: number, low: number, high: number): number => Math.min(Math.max(value, low), high);
 
@@ -27,6 +35,9 @@ export class Train {
   /** The most the wheels can pass to the rail (m/s^2); beyond it they slip or slide. */
   private adhesionLimitValue = Infinity;
   private wheelSlipValue = false;
+  private sandRequested = false;
+  private sandingValue = false;
+  private sandLeftSeconds = SandCapacitySeconds;
 
   constructor(
     readonly name: string,
@@ -45,7 +56,11 @@ export class Train {
     const traction = this.electricValue && !this.pantographOnWire ? 0 : clamp(Math.trunc(controls.tractionNotch), 0, MaxTractionNotch);
     const brake = clamp(Math.trunc(controls.brakeNotch), 0, EmergencyBrakeNotch);
     let speed = this.speedKmhValue / KmhPerMeterPerSecond;
-    const limit = this.adhesionLimitValue;
+    this.sandingValue =
+      (this.sandRequested || brake === EmergencyBrakeNotch) && this.sandLeftSeconds > 0 && (speed > 0 || traction > 0);
+    if (this.sandingValue) this.sandLeftSeconds = Math.max(0, this.sandLeftSeconds - delta);
+    const grip = this.adhesionLimitValue;
+    const limit = this.sandingValue ? Math.max(grip, Math.min(grip + SandGainMetersPerSecondSquared, SandedGripCap)) : grip;
     this.wheelSlipValue = false;
     if (brake > 0) {
       // Past the grip the wheels slide; the wheel slide protection keeps them turning, at a little
@@ -77,6 +92,18 @@ export class Train {
   /** The grip of the rail under the train (m/s^2 the wheels can pass); Infinity: no limit. */
   setAdhesionLimit(limit: number): void {
     this.adhesionLimitValue = limit;
+  }
+  /** The driver holds the sanding button. */
+  setSanding(on: boolean): void {
+    this.sandRequested = on;
+  }
+  /** Sand went onto the rail this step (by the button or with the emergency brake). */
+  get sanding(): boolean {
+    return this.sandingValue;
+  }
+  /** How full the sandboxes are (0-1). */
+  get sandLeft(): number {
+    return this.sandLeftSeconds / SandCapacitySeconds;
   }
   /** The wheels slipped (under power) or slid (braking) this step. */
   get wheelSlip(): boolean {

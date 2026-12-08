@@ -40,6 +40,7 @@ npm run build       # tootmisversioon kausta dist/web
 - **H** / **J** (all hoides): vile, kõrge või madal toon. Vilemärgi juures tuleb vilet anda veidi enne märki või kuni 300 m pärast seda.
 - **O**: uksed. Seistes perrooni ääres avanevad uksed perrooni poolel; uuesti vajutades sulguvad. Kui uksed on lahti, on veojõud blokeeritud.
 - **L**: kaugtuled sisse või välja.
+- **B** (all hoida): liivatamine, kui rattad libisevad.
 - **P**: vooluvõttur alla või üles. Tõstmine võtab 6 s ja langetamine 2,5 s. Veojõudu on ainult siis, kui vooluvõttur on juhtmel.
 - **Tühik**: valvsusnupp. Kui sõidu ajal valvsust ei kinnitata, rakendab ohutusseade hädapiduri.
 - **K**: kutsesignaal. Toimib ainult siis, kui rong seisab punase jaamafoori ees, millel on kutsesignaali tuli. Pärast seda kehtib kuni järgmise foorini piirkiirus 20 km/h.
@@ -53,7 +54,7 @@ Sõidul on sõiduplaan: väljumine lähtejaamast, peatus Laanemäe ooteplatvormi
 
 Iga sõit on juhuslik: lähtekoht (Näidisjaama või Metsaküla tee 1 või 2), ilm (selge, vine, pilves, udu, härmatis, vihm, lumesadu), kellaaeg (enamasti päeval, vahel hämaras või öösel), ajutine kiirusepiirang koos hoiatusega, eesoleva rongi tee ja seisuajad, õhkvahemiku näidik ning ülesõidule kinni jääv auto. Kõik see tuleb seemnest, mis on näha ülemisel ribal.
 
-Silumiseks: `?seed=1234` kordab sõitu, `?scenario=0`…`3` valib lähtekoha ja `?plain=1` annab lihtsa näidissõidu ilma juhuslikkuseta. `?weather=fog` seab ilma (`clear`, `hazy`, `overcast`, `fog`, `frost`, `rain`, `snow`) ja `?hour=22` kellaaja, millal sõit algab. `?at=2600` paneb rongi esiotsa peateel sellele kaugusele (meetrites) ja `?view=cab` avab vaate kabiinist. `?airgap=1` lülitab õhkvahemiku näidiku sisse ja `?stall=60` jätab auto ülesõidule seisma (sekundites). `?score=1` näitab kohe hindelehte. Näide: `http://localhost:4200/?at=2900&view=cab&stall=999`.
+Silumiseks: `?seed=1234` kordab sõitu, `?scenario=0`…`3` valib lähtekoha ja `?plain=1` annab lihtsa näidissõidu ilma juhuslikkuseta. `?weather=fog` seab ilma (`clear`, `hazy`, `overcast`, `fog`, `frost`, `rain`, `snow`) ja `?hour=22` kellaaja, millal sõit algab. `?at=2600` paneb rongi esiotsa peateel sellele kaugusele (meetrites) ja `?view=cab` avab vaate kabiinist. `?airgap=1` lülitab õhkvahemiku näidiku sisse ja `?stall=60` jätab auto ülesõidule seisma (sekundites). `?score=1` näitab kohe hindelehte ja `?leaves=1` paneb liinile langenud lehtedega lõigud. Näide: `http://localhost:4200/?at=2900&view=cab&stall=999`.
 
 ## Porditud osad
 
@@ -68,4 +69,6 @@ Silumiseks: `?seed=1234` kordab sõitu, `?scenario=0`…`3` valib lähtekoha ja 
 ## Öö, vihm ja lumi
 
 Kellaaeg muudab taevast, päikest ja valgust: koidikul ja õhtul on valgus soe, öösel on taevas tume ja nähtavus väiksem. Öösel valgustavad rongi esituled teed (lähi- või kaugtuled, **L**), valgusvihk paistab udus, vihmas ja lumes, ning perroonide laternad süttivad. Pimedas põlevad rongi salongis soojad tuled, mis paistavad akendest, ja juhikabiinis süttib pulditule. Vihmas langevad vihmatriibud ning maapind, ballast, katused ja perroonid on märjad ja tumedamad; lumesajus langevad helbed ning lumi katab maad, puid ja katuseid (härmas kerge kirme). Rööbaste pealispinnad jäävad läikivaks, sest rattad hoiavad need puhtana. Märgadel, härmas või lumistel rööbastel on haardumine väiksem ja muutub piki liini: rattad libisevad kiirendades ja pidurdades (ekraanil „RATTAD LIBISEVAD“), libisemiskaitse hoiab need haardumise piiril ja pidurdusteekond pikeneb. Hädapidur kasutab ka magnetrööpapidureid, mis haardumisest ei sõltu.
+
+Sügisel (umbes igal kolmandal juhuslikul sõidul, mitte lume ega härmaga) on liinil mõni lõik, kus rööbastele on langenud lehed. Rattad pressivad need rööpa peale tumedaks libedaks kileks, millel on haardumist vaid umbes veerand tavalisest, märjana veel vähem. Lõigud on sõidu alguse teates („HOIATUS: lehed rööbastel“) ja rööbastel on näha lehti ning tumedat kilet. Arvesse läheb rongi see osa, mis lehtedel on. Liivatamine (**B**) puhub liiva rataste ette ja annab haardumise suures osas tagasi; liivakastidest jätkub umbes kaheks minutiks (ekraanil „LIIVATAMINE“ ja liiva hulk, vähese liiva korral hoiatus). Hädapidurdusel liivatab rong ise.
 

@@ -10,6 +10,7 @@ import { Landscape } from './landscape/landscape';
 import { Palette } from './palette';
 import { PantographGlow } from './pantograph-glow';
 import { PlatformLife } from './platform-life';
+import { RailLeaves } from './rail-leaves';
 import { PrecipitationLayer } from './precipitation';
 import { Frame, SceneLayer, SceneView } from './scene-view';
 import { SignMeshes } from './sign-mesh';
@@ -131,6 +132,7 @@ export class SceneRenderer {
         update: ({ view }) => crossing.update(view.levelCrossing, view.simulationTimeSeconds),
         dispose: () => crossing.dispose(),
       },
+      new RailLeaves(track),
       new PlatformLife(track),
       new Trains(view),
       new TrainLights(),

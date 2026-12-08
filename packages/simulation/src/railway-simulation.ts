@@ -29,6 +29,7 @@ import { CrossingPhase, CrossingTrain, LevelCrossing } from './level-crossing';
 import { LinesideDisplay } from './lineside-display';
 import { PantographSparks } from './pantograph-sparks';
 import { advancePath, covers, distanceAhead, limitToClosedEnd, nextSignalIndex, routeFrom } from './rail-network';
+import { drawLeafPatches, LeafGripShare, LeafPatch, leafShare } from './rail-leaves';
 import { Random } from './random';
 import { SignalAspect, SignalType } from './signal';
 import { Eastbound, NoId, SegmentId, SignKind, Track, TrackPath, TrackSign, Westbound } from './track';
@@ -109,6 +110,8 @@ export class RailwaySimulation {
   readonly passengers: Passengers;
   readonly scenario: Scenario;
   readonly speedRestrictions: SpeedRestriction[] = [];
+  /** Stretches with autumn leaves on the rail (random runs in the leaf-fall season). */
+  private leafPatchesValue: LeafPatch[] = [];
   /** All lineside signs: the fixed ones of the track and the temporary ones of this run. */
   readonly signs: TrackSign[];
 
@@ -145,7 +148,10 @@ export class RailwaySimulation {
     let scenario = options.scenario ?? Scenario.NaidisjaamTrack1;
     if (scenario < 0 || scenario >= ScenarioCount) scenario = this.rng.integer(0, ScenarioCount - 1);
     this.scenario = scenario as Scenario;
-    if (this.randomize) this.randomizeRun();
+    if (this.randomize) {
+      this.randomizeRun();
+      this.leafPatchesValue = drawLeafPatches(seed, this.weatherValue, layout.RestrictionAreaStartMeters, layout.RestrictionAreaEndMeters);
+    }
     this.playerPathValue = [];
     this.placePlayer(this.scenario);
     this.timetableValue = new Timetable(this.track, this.playerTrain.direction);
@@ -230,6 +236,10 @@ export class RailwaySimulation {
     if (departure !== null) brief += `, väljumine ${clockText(departure, false, this.startClockValue)}`;
     for (const r of this.speedRestrictions)
       brief += `\nHOIATUS: km ${(r.fromX / 1000).toFixed(1)}-${(r.toX / 1000).toFixed(1)} kiirus ${Math.trunc(r.speedKmh)} km/h`;
+    if (this.leafPatchesValue.length > 0) {
+      const km = (x: number) => (x / 1000).toFixed(1);
+      brief += `\nHOIATUS: lehed rööbastel, libe km ${this.leafPatchesValue.map((p) => `${km(p.fromX)}-${km(p.toX)}`).join(', ')}`;
+    }
     this.say(brief, WarningMessageSeconds);
   }
   /** The clock time (seconds after midnight) at the start of the run; the timetable runs from it. */
@@ -328,6 +338,26 @@ export class RailwaySimulation {
   }
 
   /** The headlights on full beam (dipped otherwise; full beam dazzles at stations and crossings). */
+  get leafPatches(): readonly LeafPatch[] {
+    return this.leafPatchesValue;
+  }
+  /** Tests and debug captures: leaves on these stretches. */
+  setLeafPatches(patches: readonly LeafPatch[]): void {
+    this.leafPatchesValue = [...patches].sort((a, b) => a.fromX - b.fromX);
+    if (this.timeSeconds === 0) this.announceRun();
+  }
+  /** The driver holds the sanding button. */
+  setSanding(on: boolean): void {
+    this.playerTrain.setSanding(on);
+  }
+  get sanding(): boolean {
+    return this.playerTrain.sanding;
+  }
+  /** How full the sandboxes are (0-1). */
+  get sandLeft(): number {
+    return this.playerTrain.sandLeft;
+  }
+
   get highBeam(): boolean {
     return this.highBeamValue;
   }
@@ -554,7 +584,9 @@ export class RailwaySimulation {
       }
       applied.tractionNotch = 0;
     } else this.tractionAgainstDoors = false;
-    train.setAdhesionLimit(adhesionLimit(this.weatherValue, train.frontPositionMeters));
+    // On leaves only the axles standing on them lose grip: the train's share on the patch counts.
+    const leaves = leafShare(this.leafPatchesValue, train.frontPositionMeters, train.rearPositionMeters);
+    train.setAdhesionLimit(adhesionLimit(this.weatherValue, train.frontPositionMeters) * (1 - leaves * (1 - LeafGripShare)));
     const oldPosition = train.frontPositionMeters;
     const speedBefore = train.speedKmh;
     const wanted = train.update(delta, applied);
