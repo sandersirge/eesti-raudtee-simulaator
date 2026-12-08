@@ -1,21 +1,24 @@
 import * as THREE from 'three';
 import { RailwaySimulation, Weather } from '@raudtee/simulation';
-import { buildCatenary, ContactWireY } from './catenary-mesh';
+import { CameraController } from './camera-controller';
+import { buildCatenary } from './catenary-mesh';
 import { CrossingMeshes } from './crossing-mesh';
 import { canvas2d, canvasTexture } from './geometry';
+import { Landscape } from './landscape';
 import { Palette } from './palette';
 import { SignMeshes } from './sign-mesh';
 import { SignalMeshes } from './signal-mesh';
-import { buildPlatforms, buildTrack, RailTopHeight } from './track-mesh';
-import { TrainMesh } from './train-mesh';
+import { buildStationBuildings } from './station-buildings';
+import { buildPlatforms, RailTopHeight, TrackMeshes } from './track-mesh';
+import { buildBufferStops } from './buffer-stop';
+import { pantographHead, TrainMesh } from './train-mesh';
 
-/** Cab eye point behind the front and above the rail top. */
-const CabEye = { back: 2.2, height: 2.8 };
-
-export type CameraMode = 'cab' | 'chase';
+export type { CameraMode } from './camera-controller';
 
 /** How long an arc at the pantograph lights up the scene. */
 const ArcFlashSeconds = 0.35;
+/** The land is shown this far from the camera at most (and never past the fog end). */
+const LandViewMeters = 1500;
 /** How long a small spark at the pantograph head glows (C++ SparkSeconds). */
 const SparkSeconds = 0.14;
 
@@ -37,7 +40,8 @@ const WeatherLooks: Record<Weather, WeatherLook> = {
 
 /**
  * The 3D view of a run: the network (ballast, sleepers, rails), the platforms, the overhead line,
- * the colour-light signals, the lineside signs, the level crossing and both trains, drawn with
+ * the colour-light signals, the lineside signs, the level crossing, the land with its forest and
+ * farms and both trains, drawn with
  * three.js under the run's weather. The world uses x = chainage eastwards, y = up, z = to the
  * right of eastbound (the simulation's lateral offset).
  */
@@ -53,11 +57,14 @@ export class SceneRenderer {
   private readonly signals: SignalMeshes;
   private signs: SignMeshes;
   private readonly crossing: CrossingMeshes;
+  private readonly landscape: Landscape;
+  private readonly trackMeshes: TrackMeshes;
   private readonly arc: THREE.Sprite;
   private readonly spark: THREE.Sprite;
   private readonly arcLight = new THREE.PointLight(0xc8d8ff, 0, 60, 1.5);
   private run: RailwaySimulation;
-  cameraMode: CameraMode = 'chase';
+  /** The outside (orbit) and cab cameras. */
+  readonly cameraControl = new CameraController();
 
   constructor(canvas: HTMLCanvasElement, run: RailwaySimulation) {
     this.run = run;
@@ -70,8 +77,13 @@ export class SceneRenderer {
     this.scene.add(this.hemisphere, this.sun);
 
     this.buildGround();
-    this.scene.add(buildTrack(track));
+    this.landscape = new Landscape(track, Palette.grass);
+    this.scene.add(this.landscape.group);
+    this.trackMeshes = new TrackMeshes(track);
+    this.scene.add(this.trackMeshes.group);
+    this.scene.add(buildBufferStops(track));
     this.scene.add(buildPlatforms(track));
+    this.scene.add(buildStationBuildings(track));
     this.scene.add(buildCatenary(track));
     this.signals = new SignalMeshes(track);
     this.scene.add(this.signals.group);
@@ -79,7 +91,7 @@ export class SceneRenderer {
     this.scene.add(this.signs.group);
     this.crossing = new CrossingMeshes(track, run.levelCrossing);
     this.scene.add(this.crossing.group);
-    this.player = new TrainMesh(run.playerTrain.lengthMeters);
+    this.player = new TrainMesh(run.playerTrain.lengthMeters, true);
     this.traffic = new TrainMesh(run.trafficTrain.lengthMeters);
     this.scene.add(this.player.group, this.traffic.group);
 
@@ -125,11 +137,9 @@ export class SceneRenderer {
     this.traffic.update(run.trafficTrain, run.trafficPath, track, run.trafficTrainActive);
 
     // At the pantograph head: an arc is a big bluish white flash, a spark a small one.
-    const head = new THREE.Vector3(
-      train.pantographPositionMeters,
-      RailTopHeight + ContactWireY,
-      track.lateralAt(path, train.pantographPositionMeters),
-    );
+    const panto = pantographHead(train);
+    const headX = train.rearPositionMeters + train.direction * panto.alongFromRear;
+    const head = new THREE.Vector3(headX, RailTopHeight + panto.y, track.lateralAt(path, headX));
     const arcAge = run.secondsSinceArc;
     const flash = arcAge < ArcFlashSeconds ? 1 - arcAge / ArcFlashSeconds : 0;
     this.arc.visible = flash > 0;
@@ -149,20 +159,11 @@ export class SceneRenderer {
       this.spark.material.opacity = 1 - sparkAge / SparkSeconds;
     }
 
-    const d = train.direction;
-    const front = train.frontPositionMeters;
-    const at = (x: number) => new THREE.Vector3(x, 0, track.lateralAt(path, x));
-    if (this.cameraMode === 'cab') {
-      const eye = at(front - d * CabEye.back);
-      eye.y = RailTopHeight + CabEye.height;
-      this.camera.position.copy(eye);
-      const slope = track.lateralSlopeAt(path, eye.x);
-      this.camera.lookAt(eye.x + d * 100, eye.y - 1.5, eye.z + d * 100 * slope);
-    } else {
-      const target = at(front - d * 10);
-      this.camera.position.set(front - d * 30, 9, target.z + d * 14);
-      this.camera.lookAt(target.x, 2, target.z);
-    }
+    this.player.setCabView(this.cameraControl.mode === 'cab');
+    this.player.updateCab(run);
+    this.cameraControl.apply(this.camera, train, track, path);
+    this.landscape.update(this.camera.position.x, Math.min(this.fog.far, LandViewMeters));
+    this.trackMeshes.update(run.lineside);
     this.signals.update(run.lineside, this.camera.position);
     this.signs.update(time, run.airGapIndicatorLit);
     this.crossing.update(run.levelCrossing, time);
@@ -173,6 +174,8 @@ export class SceneRenderer {
     this.signals.dispose();
     this.signs.dispose();
     this.crossing.dispose();
+    this.landscape.dispose();
+    this.trackMeshes.dispose();
     this.player.dispose();
     this.traffic.dispose();
     this.renderer.dispose();
@@ -191,8 +194,9 @@ export class SceneRenderer {
   private buildGround(): void {
     const length = this.run.track.lengthMeters;
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(length + 6000, 6000), new THREE.MeshLambertMaterial({ color: Palette.grass }));
+    // The far ground, under the tinted ground of the landscape.
     ground.rotation.x = -Math.PI / 2;
-    ground.position.set(length / 2, 0, 0);
+    ground.position.set(length / 2, -0.05, 0);
     this.scene.add(ground);
   }
 }

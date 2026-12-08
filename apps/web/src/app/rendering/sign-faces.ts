@@ -9,7 +9,16 @@ const Lettering = '#141414';
 const StationNameBlue = '#163a76';
 const WhistleGreen = '#009646';
 const NeutralSectionBlue = '#1246a0';
-const DarkLampWindow = '#969896';
+const DarkLampWindow = '#16181a';
+/** An unlit lamp of the indicator: dark, a shade lighter than its window. */
+const DarkLamp = '#3a3e42';
+
+/** The indicator's row of round lamps in its window, in fractions of the diamond face. */
+export const IndicatorLamps = { count: 5, pitch: 0.1, radius: 0.04, centerY: 0.5, windowWidth: 0.56, windowHeight: 0.15 } as const;
+
+/** Centres (fractions of the face, from the left) of the indicator's lamps. */
+export const indicatorLampCenters = (): number[] =>
+  Array.from({ length: IndicatorLamps.count }, (_, i) => 0.5 + (i - (IndicatorLamps.count - 1) / 2) * IndicatorLamps.pitch);
 /** The plain back of a board, in the board's outline. */
 export const BoardBack = '#46484a';
 
@@ -243,9 +252,14 @@ export function diamondFace(kind: SignKind, back = false): THREE.Texture {
       block(0.6, 0.4, 0.12, 0.14);
       block(0.5, 0.6, 0.4, 0.1);
       break;
-    default: // the indicator: a lamp window with a black bar across it (joonis 82)
-      bar(0.5, 0.5, 0.5, 0.22, DarkLampWindow);
-      bar(0.5, 0.5, 0.38, 0.07, Lettering);
+    default: // the indicator: a row of round lamps in a dark window (joonis 82)
+      bar(0.5, IndicatorLamps.centerY, IndicatorLamps.windowWidth, IndicatorLamps.windowHeight, DarkLampWindow);
+      for (const cx of indicatorLampCenters()) {
+        c.beginPath();
+        c.arc(cx * w, IndicatorLamps.centerY * w, IndicatorLamps.radius * w, 0, Math.PI * 2);
+        c.fillStyle = DarkLamp;
+        c.fill();
+      }
       break;
   }
   return canvasTexture(element);

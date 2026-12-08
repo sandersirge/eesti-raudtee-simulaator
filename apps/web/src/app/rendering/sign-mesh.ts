@@ -10,6 +10,8 @@ import {
   dangerFace,
   DangerWhite,
   diamondFace,
+  indicatorLampCenters,
+  IndicatorLamps,
   slowDownFace,
   spiralTexture,
 } from './sign-faces';
@@ -23,7 +25,6 @@ const WhistleWidth = 0.8;
 const BoundaryWidth = 1.2;
 const BoardCenterY = 2.5;
 const DiamondBoardSize = 0.75;
-const AirGapFlashSeconds = 1;
 const MastSignCenterY = 4.4;
 const MastSignReach = 0.75;
 const MastSignBracketSize = 0.07;
@@ -76,12 +77,12 @@ const mastSignSide = (sign: TrackSign) => (sign.direction === Eastbound ? 1 : -1
  * trains they are meant for (speed limit, whistle, station boundary), the first-car stop boards
  * and station names on the platforms, kilometre posts, spiral fouling posts, the diamond boards
  * of the overhead line on its masts, and "kontaktvõrgu lõpp" hung over the track. The air gap's
- * "vooluvõtturi allalaskmine" indicators flash white while switched on. A run's temporary speed
+ * "vooluvõtturi allalaskmine" indicators light a row of white lamps while switched on. A run's temporary speed
  * restriction adds its warning boards and its "ohtliku koha" discs.
  */
 export class SignMeshes {
   readonly group = new THREE.Group();
-  private readonly indicatorLamps: THREE.Mesh[] = [];
+  private readonly indicatorLamps: THREE.Object3D[] = [];
   private readonly textures: THREE.Texture[] = [];
 
   constructor(track: Track, signs: readonly TrackSign[] = track.signs) {
@@ -188,12 +189,18 @@ export class SignMeshes {
           addFace(face, faceX(-half - FaceOffset, MastSignCenterY, boardZ, DiamondBoardSize, DiamondBoardSize), at);
           addFace(diamondBack, faceX(half + FaceOffset, MastSignCenterY, boardZ, DiamondBoardSize, DiamondBoardSize, false), at);
           if (sign.kind === SignKind.PantographDown) {
-            // The lamp window, lit over the dark one while the indicator is switched on.
-            const lamp = new THREE.Mesh(faceX(-half - FaceOffset - 0.004, MastSignCenterY, boardZ, DiamondBoardSize * 0.46, DiamondBoardSize * 0.2), lampMaterial);
-            lamp.applyMatrix4(at);
-            lamp.visible = false;
-            this.group.add(lamp);
-            this.indicatorLamps.push(lamp);
+            // The row of round lamps, lit over the dark ones while the indicator is switched on.
+            const lamps = new THREE.Group();
+            for (const cx of indicatorLampCenters()) {
+              const disc = new THREE.CircleGeometry(IndicatorLamps.radius * DiamondBoardSize, 16).rotateY(-Math.PI / 2);
+              // The face is seen from -x with the texture's right edge towards +z.
+              disc.translate(-half - FaceOffset - 0.004, MastSignCenterY + (0.5 - IndicatorLamps.centerY) * DiamondBoardSize, boardZ + (cx - 0.5) * DiamondBoardSize);
+              lamps.add(new THREE.Mesh(disc, lampMaterial));
+            }
+            lamps.applyMatrix4(at);
+            lamps.visible = false;
+            this.group.add(lamps);
+            this.indicatorLamps.push(lamps);
           }
           break;
         }
@@ -243,10 +250,9 @@ export class SignMeshes {
     batch.build(this.group);
   }
 
-  /** The air gap indicators flash while switched on. */
-  update(timeSeconds: number, airGapLit: boolean): void {
-    const on = airGapLit && timeSeconds % AirGapFlashSeconds < AirGapFlashSeconds / 2;
-    for (const lamp of this.indicatorLamps) lamp.visible = on;
+  /** The air gap indicators show their row of white lamps, steady, while switched on. */
+  update(_timeSeconds: number, airGapLit: boolean): void {
+    for (const lamps of this.indicatorLamps) lamps.visible = airGapLit;
   }
 
   dispose(): void {

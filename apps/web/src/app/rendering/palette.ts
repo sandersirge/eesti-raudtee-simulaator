@@ -8,7 +8,6 @@ export const Palette = {
   railSide: 0x5a4a3c,
   platform: 0xb4b0a8,
   platformEdge: 0xe8d24a,
-  bufferStop: 0xc03a2a,
   flirtOrange: 0xec6c1a,
   flirtGrey: 0x2c2f34,
   window: 0x3e5868,

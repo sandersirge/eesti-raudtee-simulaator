@@ -21,6 +21,7 @@ import {
   Weather,
   weatherName,
 } from '@raudtee/simulation';
+import { HudBoxes, hudBoxes } from '../hud/hud-boxes';
 
 /** The signal the player's train runs to next. */
 export interface NextSignal {
@@ -86,6 +87,8 @@ export interface RunState {
   collided: boolean;
   trafficActive: boolean;
   timetable: TimetableState;
+  /** The next signal, speed sign and action, for the boxes at the top right. */
+  boxes: HudBoxes;
   /** The score sheet, once the run has ended at the destination. */
   score: DriverScore | null;
   record: Readonly<DriverRecord>;
@@ -262,7 +265,11 @@ export class SimulationService {
         : null,
       route: route === NoId ? null : sim.track.routes[route].name,
       automaticDispatcher: sim.automaticDispatcher,
-      message: sim.statusMessage,
+      // The restriction warning of the run's brief is shown by the sign box instead.
+      message: sim.statusMessage
+        .split('\n')
+        .filter((line) => !line.startsWith('HOIATUS:'))
+        .join('\n'),
       crossing: {
         barrierLowered: crossing.barrierLowered,
         warningActive: crossing.warningActive,
@@ -277,6 +284,7 @@ export class SimulationService {
       collided: sim.collided,
       trafficActive: sim.trafficTrainActive,
       timetable: this.timetableState(),
+      boxes: hudBoxes(sim),
       score: sim.runFinished ? (this.score ??= scoreRun(sim.driverRecord)) : null,
       record: sim.driverRecord,
     });
@@ -325,6 +333,11 @@ export class SimulationService {
       collided: false,
       trafficActive: false,
       timetable: { clock: '', next: '', punctuality: '', late: false },
+      boxes: {
+        signal: { title: '', station: false, lamps: [0, 0, 0, 0], callOnCapable: false, callOn: 0, beforeEntry: false, plate: [], aspect: null, aspectName: '', distanceMeters: null, speed: '' },
+        sign: null,
+        action: null,
+      },
       score: null,
       record: emptyDriverRecord(),
     };

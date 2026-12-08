@@ -127,6 +127,11 @@ export class DriverDuties {
     return messages;
   }
 
+  /** A whistle board has been passed and the horn is still due. */
+  get whistleDue(): boolean {
+    return this.whistleDeadline !== null;
+  }
+
   /** Whistle boards passed without sounding the horn. */
   get missedWhistles(): number {
     return this.missedWhistlesValue;

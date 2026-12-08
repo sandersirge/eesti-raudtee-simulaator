@@ -83,10 +83,12 @@ const Colors = {
   glass: 0x3e5868,
   tyre: 0x1a1a1a,
 };
-const RedLit = new THREE.Color(244 / 255, 45 / 255, 38 / 255);
-const RedUnlit = new THREE.Color(70 / 255, 22 / 255, 20 / 255);
-const YellowLit = new THREE.Color(1, 190 / 255, 25 / 255);
-const YellowUnlit = new THREE.Color(72 / 255, 58 / 255, 18 / 255);
+const srgb = (r: number, g: number, b: number) => new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
+const RedLit = srgb(255, 44, 30);
+/** A dark lens shows no colour, as on the line signals. */
+const RedUnlit = srgb(46, 49, 53);
+const YellowLit = srgb(255, 198, 36);
+const YellowUnlit = RedUnlit;
 
 /** Height of the road at distance dz from the track axis: rail level on the panels, ramping to the ground. */
 function roadY(dz: number): number {

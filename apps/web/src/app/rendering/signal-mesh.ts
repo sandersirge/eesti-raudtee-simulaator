@@ -51,13 +51,23 @@ const Colors = {
 
 interface LampColors {
   lit: THREE.Color;
+  /** The hot centre of the lit lens, nearly white. */
+  core: THREE.Color;
   unlit: THREE.Color;
 }
-const rgb = (r: number, g: number, b: number) => new THREE.Color(r / 255, g / 255, b / 255);
-const Red: LampColors = { lit: rgb(244, 45, 38), unlit: rgb(70, 22, 20) };
-const Yellow: LampColors = { lit: rgb(255, 190, 25), unlit: rgb(72, 58, 18) };
-const Green: LampColors = { lit: rgb(49, 218, 92), unlit: rgb(18, 58, 34) };
-const White: LampColors = { lit: rgb(245, 245, 235), unlit: rgb(70, 72, 74) };
+const rgb = (r: number, g: number, b: number) => new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
+/** A dark lens shows no colour: dark grey, a shade lighter than the head (as on the cab signal). */
+const Unlit = rgb(46, 49, 53);
+const lampColors = (r: number, g: number, b: number): LampColors => {
+  const lit = rgb(r, g, b);
+  return { lit, core: lit.clone().lerp(new THREE.Color(1, 1, 1), 0.55), unlit: Unlit };
+};
+const Red = lampColors(255, 44, 30);
+const Yellow = lampColors(255, 198, 36);
+const Green = lampColors(56, 245, 110);
+const White = lampColors(255, 255, 246);
+/** The hot centre of a lit lens, of the lens radius. */
+const CoreFraction = 0.55;
 
 /** Top to bottom; block signals use the first three. */
 const Lamps: readonly [SignalLamp, LampColors][] = [
@@ -80,6 +90,7 @@ interface LampMesh {
   lamp: SignalLamp | null;
   colors: LampColors;
   lens: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
+  core: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
   glow: THREE.Sprite;
   world: THREE.Vector3;
   /** Unit vector the lamp shines along. */
@@ -123,6 +134,7 @@ export class SignalMeshes {
       const intensity =
         lamp.lamp === null ? lineside.callOnIntensity(lamp.signal) : lineside.lampIntensity(lamp.signal, lamp.lamp);
       lamp.lens.material.color.copy(lamp.colors.unlit).lerp(lamp.colors.lit, intensity);
+      lamp.core.material.color.copy(lamp.colors.unlit).lerp(lamp.colors.core, intensity);
       toEye.subVectors(eye, lamp.world);
       const distance = toEye.length();
       const inFront = toEye.dot(lamp.facing) > 0;
@@ -269,6 +281,13 @@ export class SignalMeshes {
     );
     lens.rotation.y = -Math.PI / 2;
     lens.position.set(face - LensLift, y, 0);
+    // The bright centre where the bulb shines through the lens.
+    const core = new THREE.Mesh(
+      new THREE.CircleGeometry(LensRadius * CoreFraction, 20),
+      new THREE.MeshBasicMaterial({ color: colors.unlit.clone(), fog: false }),
+    );
+    core.rotation.y = -Math.PI / 2;
+    core.position.set(face - LensLift * 1.5, y, 0);
 
     const glow = new THREE.Sprite(
       new THREE.SpriteMaterial({
@@ -281,8 +300,8 @@ export class SignalMeshes {
     );
     glow.position.set(face - LensLift * 2, y, 0);
     glow.visible = false;
-    root.add(hood, rim, lens, glow);
-    this.lamps.push({ signal, lamp, colors, lens, glow, world: new THREE.Vector3(), facing: new THREE.Vector3() });
+    root.add(hood, rim, lens, core, glow);
+    this.lamps.push({ signal, lamp, colors, lens, core, glow, world: new THREE.Vector3(), facing: new THREE.Vector3() });
   }
 }
 

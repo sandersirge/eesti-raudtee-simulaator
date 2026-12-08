@@ -8,10 +8,12 @@ import {
   inject,
   viewChild,
 } from '@angular/core';
-import { signalAspectShortName, SimulationOptions, Weather } from '@raudtee/simulation';
-import { CameraMode, SceneRenderer } from '../rendering/scene-renderer';
+import { SimulationOptions, Weather } from '@raudtee/simulation';
+import { SoundEffects } from '../audio/sound-effects';
+import { SceneRenderer } from '../rendering/scene-renderer';
 import { CabSignal } from '../hud/cab-signal';
 import { LeverPanel } from '../hud/lever-panel';
+import { LinesideBoxes } from '../hud/lineside-boxes';
 import { ScoreSheet } from '../hud/score-sheet';
 import { Speedometer } from '../hud/speedometer';
 import { SimulationService } from '../simulation/simulation.service';
@@ -23,14 +25,22 @@ const BrakeLabels = ['VABASTUS', 'B1', 'B2', 'B3', 'HÄDA'] as const;
 @Component({
   selector: 'app-game',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CabSignal, LeverPanel, ScoreSheet, Speedometer],
+  imports: [CabSignal, LeverPanel, LinesideBoxes, ScoreSheet, Speedometer],
   host: {
     '(window:keydown)': 'onKey($event)',
     '(window:keyup)': 'onKeyUp($event)',
-    '(window:blur)': 'simulation.setHorn(false)',
+    '(window:blur)': 'releaseHorns()',
   },
   template: `
-    <canvas #view></canvas>
+    <canvas
+      #view
+      (pointerdown)="onPointerDown($event)"
+      (pointermove)="onPointerMove($event)"
+      (pointerup)="dragging = false"
+      (pointercancel)="dragging = false"
+      (wheel)="onWheel($event)"
+      (dblclick)="renderer?.cameraControl?.resetCabLook()"
+    ></canvas>
     <app-lever-panel
       class="traction"
       title="JÕUVEOKANG"
@@ -53,9 +63,9 @@ const BrakeLabels = ['VABASTUS', 'B1', 'B2', 'B3', 'HÄDA'] as const;
       [notch]="simulation.brakeNotch()"
       (notchChange)="simulation.setBrake($event)"
     />
+    <div class="left">
     <div class="status">
       <span>{{ kilometres() }} km</span>
-      <span>{{ nextSignal() }}</span>
       <span>Marsruut: {{ state().route ?? '-' }}</span>
       <span>Dispetšer: {{ state().automaticDispatcher ? 'automaatne' : 'käsitsi' }}</span>
       <span>Vooluvõttur: {{ pantograph() }}</span>
@@ -70,14 +80,16 @@ const BrakeLabels = ['VABASTUS', 'B1', 'B2', 'B3', 'HÄDA'] as const;
     <div class="run">
       <span>{{ state().scenario }}</span>
       <span>Ilm: {{ state().weatherName }}</span>
-      <span>{{ restriction() }}</span>
       <span>Seeme: {{ state().seed }}</span>
     </div>
     <div class="keys">
-      W/S jõud · E/D pidur · H vile · Tühik valvsus · K kutsesignaal · M dispetšer · 1/2/0 marsruut ·
+      W/S jõud · E/D pidur · H/J vile · Tühik valvsus · K kutsesignaal · M dispetšer · 1/2/0 marsruut ·
       P vooluvõttur · V kabiini vahetus · C kaamera · N uus sõit
     </div>
-    <div class="alerts">
+    </div>
+    <div class="right">
+      <app-lineside-boxes [signal]="state().boxes.signal" [sign]="state().boxes.sign" [action]="state().boxes.action" />
+      <div class="alerts">
       @if (state().collided) {
         <div class="alert danger">KOKKUPÕRGE</div>
       }
@@ -101,12 +113,10 @@ const BrakeLabels = ['VABASTUS', 'B1', 'B2', 'B3', 'HÄDA'] as const;
       @if (state().horn) {
         <div class="alert info">VILE</div>
       }
-      @if (state().airGapLit) {
-        <div class="alert warning">Õhkvahemiku näidik sees: vooluvõttur alla näidiku juures</div>
-      }
       @if (state().message) {
         <div class="alert message">{{ state().message }}</div>
       }
+      </div>
     </div>
     @if (state().score; as score) {
       <app-score-sheet [score]="score" [record]="state().record" />
@@ -121,24 +131,26 @@ const BrakeLabels = ['VABASTUS', 'B1', 'B2', 'B3', 'HÄDA'] as const;
       position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
       display: flex; align-items: flex-end; gap: 12px;
     }
-    .status, .keys, .run {
-      position: absolute; left: 16px; display: flex; gap: 16px;
-      padding: 6px 12px; background: rgb(16 21 26 / 85%); color: #c8dcff; font: 13px system-ui, sans-serif;
+    .left {
+      position: absolute; top: 16px; left: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+      max-width: calc(100% - 340px);
     }
-    .status { top: 16px; }
-    .keys { top: 48px; color: #8a96a0; font-size: 12px; }
-    .run { top: 78px; color: #a8b4c0; font-size: 12px; }
+    .status, .keys, .run {
+      display: flex; flex-wrap: wrap; column-gap: 16px;
+      padding: 6px 12px; border-radius: 8px; background: rgb(16 21 26 / 85%); color: #c8dcff; font: 13px system-ui, sans-serif;
+    }
+    .status { order: 0; }
+    .keys { order: 1; color: #8a96a0; font-size: 12px; }
+    .run { order: 2; color: #a8b4c0; font-size: 12px; }
     .timetable {
-      position: absolute; top: 108px; left: 16px; display: flex; gap: 16px;
-      padding: 6px 14px; background: rgb(16 21 26 / 85%); color: #e8ecef; font: 600 15px system-ui, sans-serif;
+      order: 3; display: flex; flex-wrap: wrap; column-gap: 16px;
+      padding: 6px 14px; border-radius: 8px; background: rgb(16 21 26 / 85%); color: #e8ecef; font: 600 15px system-ui, sans-serif;
       font-variant-numeric: tabular-nums;
     }
     .timetable .late { color: #ff9a6a; }
-    .alerts {
-      position: absolute; top: 16px; right: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
-      font: 600 14px system-ui, sans-serif;
-    }
-    .alert { padding: 6px 12px; border-radius: 4px; color: #fff; white-space: pre-line; }
+    .right { position: absolute; top: 16px; right: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+    .alerts { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 290px; font: 600 14px system-ui, sans-serif; }
+    .alert { padding: 6px 12px; border-radius: 8px; color: #fff; white-space: pre-line; }
     .danger { background: #b3221c; }
     .warning { background: #c98a0a; }
     .info { background: rgb(30 60 110 / 90%); }
@@ -153,19 +165,6 @@ export class Game {
   protected readonly protection = computed(() => this.state().protection);
   protected readonly kilometres = computed(() => (this.state().frontMeters / 1000).toFixed(2));
   protected readonly vigilanceSeconds = computed(() => Math.ceil(this.protection().vigilanceSecondsLeft));
-  protected readonly nextSignal = computed(() => {
-    const next = this.state().nextSignal;
-    if (!next) return 'Foor: -';
-    const callOn = next.callOn ? ' + kutsesignaal' : '';
-    return `Foor ${next.name}: ${signalAspectShortName(next.aspect)}${callOn}, ${Math.round(next.distanceMeters)} m`;
-  });
-  protected readonly restriction = computed(() => {
-    const restrictions = this.state().restrictions;
-    if (restrictions.length === 0) return 'Hoiatusi pole';
-    return restrictions
-      .map((r) => `Hoiatus: km ${(r.fromX / 1000).toFixed(1)}-${(r.toX / 1000).toFixed(1)} ${r.speedKmh} km/h`)
-      .join(', ');
-  });
   protected readonly pantograph = computed(() => {
     const height = this.state().pantographHeight;
     const raised = this.simulation.run.playerTrain.pantographRaised;
@@ -174,7 +173,13 @@ export class Game {
   });
 
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('view');
-  private renderer?: SceneRenderer;
+  protected renderer?: SceneRenderer;
+  protected dragging = false;
+  private lastPointer = { x: 0, y: 0 };
+  private readonly sounds = new SoundEffects();
+  /** The two horn buttons: high (H) and low (J) tone. */
+  private highHorn = false;
+  private lowHorn = false;
   /** Options from the address: a seed or the plain run is kept for the first run only. */
   private runOptions: SimulationOptions = {};
 
@@ -204,7 +209,7 @@ export class Game {
       const stall = Number(params.get('stall'));
       if (stall > 0) this.simulation.blockLevelCrossing(stall);
       if (params.get('score') === '1') this.simulation.finishRun({ missedWhistles: 1, stopErrorMeters: 3.4, arrivalDelaySeconds: 95 });
-      if (params.get('view') === 'cab') renderer.cameraMode = 'cab';
+      if (params.get('view') === 'cab') renderer.cameraControl.mode = 'cab';
       this.renderer = renderer;
       const fit = () => renderer.resize(canvas.clientWidth, canvas.clientHeight);
       const observer = new ResizeObserver(fit);
@@ -214,13 +219,17 @@ export class Game {
       let last = performance.now();
       let frame = 0;
       let runId = this.simulation.state().runId;
+      this.sounds.newRun(this.simulation.run);
       const loop = (now: number) => {
-        this.simulation.step((now - last) / 1000);
+        const deltaSeconds = (now - last) / 1000;
+        this.simulation.step(deltaSeconds);
         last = now;
         if (this.simulation.state().runId !== runId) {
           runId = this.simulation.state().runId;
           renderer.setRun(this.simulation.run);
+          this.sounds.newRun(this.simulation.run);
         }
+        this.sounds.update(this.simulation.run, this.highHorn, this.lowHorn, Math.min(deltaSeconds, 0.1));
         renderer.render();
         frame = requestAnimationFrame(loop);
       };
@@ -229,20 +238,58 @@ export class Game {
         cancelAnimationFrame(frame);
         observer.disconnect();
         renderer.dispose();
+        this.sounds.dispose();
       });
     });
   }
 
+  /** Dragging with the mouse swings the outside camera round the train, or turns the driver's head. */
+  protected onPointerDown(event: PointerEvent): void {
+    this.sounds.unlock();
+    this.dragging = true;
+    this.lastPointer = { x: event.clientX, y: event.clientY };
+    (event.target as HTMLElement).setPointerCapture(event.pointerId);
+  }
+
+  protected onPointerMove(event: PointerEvent): void {
+    if (!this.dragging) return;
+    this.renderer?.cameraControl.drag(event.clientX - this.lastPointer.x, event.clientY - this.lastPointer.y);
+    this.lastPointer = { x: event.clientX, y: event.clientY };
+  }
+
+  /** The wheel zooms the outside camera, or changes the field of view in the cab. */
+  protected onWheel(event: WheelEvent): void {
+    event.preventDefault();
+    this.renderer?.cameraControl.zoom(-Math.sign(event.deltaY));
+  }
+
   protected onKeyUp(event: KeyboardEvent): void {
-    if (event.code === 'KeyH') this.simulation.setHorn(false);
+    if (event.code === 'KeyH') this.setHorns(false, this.lowHorn);
+    if (event.code === 'KeyJ') this.setHorns(this.highHorn, false);
+  }
+
+  /** Letting go of everything when the window loses the keyboard. */
+  protected releaseHorns(): void {
+    this.setHorns(false, false);
+  }
+
+  /** Either horn tone answers a whistle board. */
+  private setHorns(high: boolean, low: boolean): void {
+    this.highHorn = high;
+    this.lowHorn = low;
+    this.simulation.setHorn(high || low);
   }
 
   protected onKey(event: KeyboardEvent): void {
+    this.sounds.unlock();
     if (event.repeat) return;
     const sim = this.simulation;
     switch (event.code) {
       case 'KeyH':
-        sim.setHorn(true);
+        this.setHorns(true, this.lowHorn);
+        break;
+      case 'KeyJ':
+        this.setHorns(this.highHorn, true);
         break;
       case 'KeyW':
         sim.setTraction(sim.tractionNotch() + 1);
@@ -287,10 +334,7 @@ export class Game {
         sim.changeCab();
         break;
       case 'KeyC':
-        if (this.renderer) {
-          const next: CameraMode = this.renderer.cameraMode === 'cab' ? 'chase' : 'cab';
-          this.renderer.cameraMode = next;
-        }
+        this.renderer?.cameraControl.toggleMode();
         break;
       default:
         return;

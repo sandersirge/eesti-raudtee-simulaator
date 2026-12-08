@@ -18,14 +18,15 @@ const AirGapPlateThickness = 0.03;
 const AirGapPlateBars = 5;
 const AirGapWireOffset = 0.25;
 const AirGapWireLift = 0.9;
-const SectionInsulatorLength = 1.4;
-const SectionInsulatorSize = 0.06;
-const SectionSkidOffset = 0.09;
-const SectionSkidSize = 0.03;
-const SectionHornRise = 0.25;
-const MessengerInsulatorLength = 1;
-const MessengerInsulatorSheds = 6;
-const MessengerShedSize = 0.13;
+const SectionInsulatorLength = 2.6;
+const SectionInsulatorSize = 0.1;
+const SectionSkidOffset = 0.15;
+const SectionSkidSize = 0.045;
+const SectionHornRise = 0.4;
+const MessengerInsulatorLength = 1.8;
+const MessengerInsulatorSheds = 10;
+const MessengerShedSize = 0.22;
+const MessengerRodSize = 0.06;
 const SameTrackMeters = 0.05;
 export const ContactWireY = 6.8;
 const MessengerY = 8.3;
@@ -321,10 +322,10 @@ export function buildCatenary(track: Track): THREE.Group {
     for (const end of [from, to]) batch.add(tube, beam(end, v(end.x, end.y + SectionHornRise, end.z), SectionSkidSize));
   };
   const messengerInsulatorAt = (from: THREE.Vector3, to: THREE.Vector3) => {
-    batch.add(sectionInsulator, beam(from, to, SectionSkidSize));
+    batch.add(sectionInsulator, beam(from, to, MessengerRodSize));
     for (let i = 0; i < MessengerInsulatorSheds; ++i) {
       const t = (i + 0.5) / MessengerInsulatorSheds;
-      batch.add(sectionInsulator, box(from.clone().lerp(to, t), v(0.03, MessengerShedSize, MessengerShedSize)));
+      batch.add(sectionInsulator, box(from.clone().lerp(to, t), v(0.04, MessengerShedSize, MessengerShedSize)));
     }
   };
   // A wire run ending at a mast: its contact wire and messenger tied off to the mast top.

@@ -16,7 +16,8 @@ packages/
   - `RailwaySimulation` on üks sõit tervikuna: mõlemad rongid, foorid, tsentraliseerimine, ALS, dispetšer, ülesõit ja juhi kohustused. Juhuslikkus tuleb seemnest (`Random`), nii et sama seemnega sõitu saab korrata ka serveris.
 - **`apps/web`** on Angulari rakendus.
   - `simulation/SimulationService` hoiab kange, käitab `RailwaySimulation`it ja annab oleku signaalidena paneelidele.
-  - `rendering/SceneRenderer` joonistab maailma three.js-iga.
+  - `rendering/SceneRenderer` joonistab maailma three.js-iga. `rendering/flirt-model` on Stadler FLIRTi mudel, `rendering/cab-interior` juhipult ja `rendering/landscape` maastik.
+  - `audio/SoundEffects` teeb helid Web Audio API-ga.
   - `hud/` on paneelide komponendid.
 - Taustaserveri lisamine: loo `apps/api` (nt NestJS või Express) ja lisa see juurkataloogi `package.json` faili `workspaces` loendisse. Simulatsiooni tuuma saab sealt importida kui `@raudtee/simulation`.
 
@@ -34,13 +35,14 @@ npm run build       # tootmisversioon kausta dist/web
 
 - **W** / **S**: jõuveokang üles või alla (OFF–MAX). Kange saab ka hiirega klõpsata.
 - **E** / **D**: pidurikang tugevamaks või nõrgemaks (VABASTUS, B1–B3, HÄDA).
-- **H** (all hoides): vile. Vilemärgi juures tuleb vilet anda veidi enne märki või kuni 300 m pärast seda.
+- **H** / **J** (all hoides): vile, kõrge või madal toon. Vilemärgi juures tuleb vilet anda veidi enne märki või kuni 300 m pärast seda.
 - **P**: vooluvõttur alla või üles. Tõstmine võtab 6 s ja langetamine 2,5 s. Veojõudu on ainult siis, kui vooluvõttur on juhtmel.
 - **Tühik**: valvsusnupp. Kui sõidu ajal valvsust ei kinnitata, rakendab ohutusseade hädapiduri.
 - **K**: kutsesignaal. Toimib ainult siis, kui rong seisab punase jaamafoori ees, millel on kutsesignaali tuli. Pärast seda kehtib kuni järgmise foorini piirkiirus 20 km/h.
 - **M**: dispetšer automaatseks või käsitsi. Käsitsi režiimis seab **1** eesoleva jaamafoori juurest marsruudi otse, **2** kõrvalteele ja **0** tühistab selle.
 - **V**: kabiini vahetus. Toimib ainult seisval rongil, kui jõuveokang on OFF asendis. Liinil tagasi pöörates pööratakse ka liini sõidusuund, kui eesolev rong pole liinil.
-- **C**: vaade kabiinist või rongi tagant.
+- **C**: vaade kabiinist või väljast.
+- **Hiir**: väljas lohistamine pöörab kaamerat ümber rongi ja ratas suumib. Kabiinis lohistamine pöörab pead, ratas muudab vaatenurka ja topeltklõps vaatab jälle otse ette.
 - **N**: uus juhuslik sõit.
 
 Sõidul on sõiduplaan: väljumine lähtejaamast, peatus Laanemäe ooteplatvormil ja saabumine sihtjaama. Peatuda tuleb esimese vaguni peatuskoha märgi juures ja väljuda mitte enne graafikut. Sõidu lõpus annab hindeleht 100 punktist hinde. Punkte võtavad maha kokkupõrked, punase foori möödasõidud, vahele jäetud peatused, kiiruse ületamine, vile andmata jätmine, õhkvahemiku ja neutraalsektsiooni vead, ebatäpne peatumine ja hilinemine.
@@ -52,9 +54,9 @@ Silumiseks: `?seed=1234` kordab sõitu, `?scenario=0`…`3` valib lähtekoha ja 
 ## Porditud osad
 
 - [x] Rongi dünaamika: veojõud, pidurite astmed, veeremine, vooluvõttur (`Train`)
-- [x] Rada: lõigud, pöörmed, rööbasahelad, marsruudid, foorid, märgid ja pöörmete geomeetria (`Track`, `turnoutGeometry`). Vaates on kõverad teed, jaamade teised teed, haruliin, platvormid ja tupikute puhverpiirded.
-- [x] Signalisatsioon, tsentraliseerimine, vedurifoor ja ALS (`BlockSignalling`, `Interlocking`, `TrainProtection`, `LinesideDisplay`). Vaates on foorid koos numbriplaatide ja kutsesignaali tuledega; paneelil on vedurifoor, lubatud kiiruse märk spidomeetril, järgmine foor, marsruut ja hoiatused.
-- [x] Raudteeülesõit, õhkvahemik, neutraalsektsioon, rööpaäärsed märgid (`LevelCrossing`, `DriverDuties`). Vaates on kontaktvõrk mastidega, õhkvahemik ja neutraalsektsiooni isolaatorid, ülesõit tõkkepuude, fooride, tõkkefooride ja kinni jäänud autoga ning rööpaäärsed märgid. Vooluvõtturil tekib kaarlahendus, kui õhkvahemikku sõidetakse tõstetud vooluvõtturiga või neutraalsektsiooni veojõuga.
+- [x] Rada: lõigud, pöörmed, rööbasahelad, marsruudid, foorid, märgid ja pöörmete geomeetria (`Track`, `turnoutGeometry`). Vaates on kõverad teed, jaamade teised teed, haruliin ja platvormid. Rada on ruumiline: R65 rööpaprofiil, betoonliiprid kinnitustega ja tekstuuriga killustikpadi. Pöörmetel on hööveldatud tõkkerööpad, mis liiguvad koos pöördmehhanismiga, ühendusrööpad, rist koos tiibrööbastega, kontrarööpad, pikad liiprid, pöörmeajam ja pöörmenäidik. Tupikutes on rööbastest puhverpiirded must-valge talaga ja teetõkkenäidikuga.
+- [x] Signalisatsioon, tsentraliseerimine, vedurifoor ja ALS (`BlockSignalling`, `Interlocking`, `TrainProtection`, `LinesideDisplay`). Vaates on foorid koos numbriplaatide ja kutsesignaali tuledega; paneelil on vedurifoor, lubatud kiiruse märk spidomeetril, järgmine foor, marsruut ja hoiatused. Kustunud foorituled on tumehallid, põlevad tuled heledama keskega. Paremal üleval on kolm kasti: järgmine foor koos näidu ja selle lubatud kiirusega (Vmax, pöörangul 40 km/h, kutsesignaaliga 20 km/h), järgmine kiirusemärk või ohtliku koha tahvel koos kiiruse ja kaugusega ning tegevus (vile, vooluvõttur alla või üles, veojõud välja) hoiatusmärgiga. Tegevuse kast ilmub märgi juures ja kaob, kui tegevus on tehtud. Alumised kastid libisevad sisse ja välja akna paremast servast.
+- [x] Raudteeülesõit, õhkvahemik, neutraalsektsioon, rööpaäärsed märgid (`LevelCrossing`, `DriverDuties`). Vaates on kontaktvõrk mastidega, õhkvahemik ja neutraalsektsiooni suured sektsiooniisolaatorid, vooluvõtturi allalaskmise näidik reas ümarate tuledega, ülesõit tõkkepuude, fooride, tõkkefooride ja kinni jäänud autoga ning rööpaäärsed märgid. Vooluvõtturil tekib kaarlahendus, kui õhkvahemikku sõidetakse tõstetud vooluvõtturiga või neutraalsektsiooni veojõuga.
 - [x] Eesolev rong, juhuslikud sõidud, ilm (`RailwaySimulation`, `Random`). Eesolev rong sõidab fooride järgi läbi Näidisjaama tee 1 või 2 kaudu haruliinile või Metsakülla, peatub ooteplatvormil ja ilmub hiljem uuesti. Vaates on mõlemad rongid, ilm (taevas, udu, valgus), ajutise piirangu hoiatustahvlid ja ohtliku koha märgid ning härmatisega vooluvõtturi sädemed.
 - [x] Sõiduplaan, täpsus ja juhi hinne (`Timetable`, `scoreRun`). Ekraanil on kell, järgmine peatus koos väljumis- või saabumisajaga ning hilinemine. Sõit lõpeb, kui rong seisab sihtjaama platvormil. Siis näidatakse hindelehte: punktid, hinne, sõidu aeg ja pikkus ning iga viga koos mahaarvatud punktidega.
-- [ ] FLIRTi mudel, maastik, helid
+- [x] FLIRTi mudel, maastik, helid. Rong on kolmevaguniline Elroni FLIRT ninade, tulede, uste, pöördvankrite ja liigendatud vooluvõtturiga; ninade all on Scharfenbergi automaathaakeseadis (lõõtsaga tõmbevarras, juhtkoonuse ja lehtriga esiplaat, õhuühendused, kollase kaanega elektrikontaktide kast, lahtihaakimise hoob ja pidurivoolik); diiselrongil on katusel jahuti ja väljalasketoru. Juhtimiskangid liiguvad ekraanil sujuvalt. Kabiinis on juhipult kolme elava ekraaniga (sõiduplaan, järgmine foor, spidomeeter), rõhumõõturid, vedurifoor, märgutuled ja kangid. Maastikul on mets (kuused, männid, kased, lepad) koos raiesmike, põõsaste ja rohututtidega, talud, küla Metsaküla taga, kauge metsaserv ning jaamahooned ja ooteplatvormi ootekoda. Helid: kahetooniline vile, ülesõidu kell, valvsusseadme häire, vedurifoori hoiatus, hädapiduri sisin, mootor ja rataste müra, kaarlahendus, sädemed ja vooluvõtturi liikumine. Brauser lubab heli alles pärast esimest klahvivajutust või klõpsu.
