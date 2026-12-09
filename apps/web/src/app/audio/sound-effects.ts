@@ -1,4 +1,5 @@
 import { CabAspect, DoorState, RailwaySimulation } from '@raudtee/simulation';
+import { TurnoutPasses } from './turnout-passes';
 
 // Sound settings (C++ app/SoundSettings.hpp). Volumes are SFML volumes (0-100), frequencies in
 // hertz.
@@ -21,7 +22,6 @@ const HornLowLevel = 0.9;
 const HornVolume = 100;
 const HornValveDelaySeconds = 0.12;
 const HornAttackSeconds = 0.08;
-const HornReleaseSeconds = 0.35;
 /** Where the steady part of each recording loops, and where its recorded release begins. */
 const HornRecordings = {
   horn_high: { loopStart: 0.4850113, loopEnd: 0.8254195, releaseAt: 0.843 },
@@ -40,15 +40,33 @@ const BellDecayPerSecond = 9;
 const BellVolume = 70;
 const BellRangeMeters = 600;
 const BellHalfVolumeMeters = 60;
-// The vigilance alarm: an interrupted tone while it waits for the button.
-const AlarmHz = 1700;
-const AlarmPeriodSeconds = 0.5;
-const AlarmVolume = 55;
-// A short two-note alert when the cab signal becomes more restrictive.
+// The safety system's beep (recording vigilance_beep): a high 2438 Hz tone with its harmonics.
+// A short beep when the cab signal changes; while vigilance waits for the button it sounds
+// without a break, and fades away once the button is pressed.
+const BeepHz = 2438;
+const BeepHarmonics = [1, 0.24, 0.53, 0.15];
+const BeepSeconds = 0.23;
+const BeepVolume = 55;
+/** The steady part of the beep, looped while it sounds (whole cycles of every harmonic). */
+const BeepRecording = { loopStart: 0.04, loopEnd: 0.2536735 } as const;
+const GeneratedBeepLoopSeconds = 1; // 2438 whole cycles
+/**
+ * How fast a beep dies away when it stops (the time constant): as fast as the recorded horn
+ * tones die away once their valve has closed, so every tone in the cab fades alike.
+ */
+const ToneDecaySeconds = 0.045;
+/**
+ * As the beep dies away its pitch slides down, smoothly and quickly: from 2438 Hz to about
+ * 1500 Hz in 75 ms on the recording, then (inaudibly by then) on down while it fades out.
+ */
+const BeepDropRatio = 0.62;
+const BeepDropSeconds = 0.075;
+const BeepTailRatio = 0.45;
+// The doors' closing warning: two short notes, high then low.
 const AlertFirstHz = 1320;
 const AlertSecondHz = 990;
 const AlertNoteSeconds = 0.14;
-const AlertVolume = 50;
+const AlertSeconds = 2 * AlertNoteSeconds + 8 * ToneDecaySeconds;
 // Air rushing out of the brake pipe when the emergency brake is applied.
 const HissSeconds = 2.2;
 const HissVolume = 60;
@@ -80,9 +98,26 @@ const RumbleVolumeAtLineSpeed = 45;
 const RumbleLineSpeedKmh = 120;
 const RumblePitchAtStandstill = 0.6;
 const RumblePitchPerKmh = 0.006;
+// Turnouts (recordings turnout_clacks and turnout_scrape): each wheelset clatters over the switch
+// points and the frog, quieter further back along the train. On a diverging route the flanges
+// now and then scrape as a wheelset runs over the frog: the whole recorded scrape, played once.
+const ClackSlots = 6;
+const ClackSlotSeconds = 0.5;
+const ClackSeconds = 0.35;
+const ClackVolume = 80;
+const PointsClackShare = 0.6;
+const ClackHalfVolumeMeters = 15;
+const ClackPitchSpread = 0.12;
+const ScrapeVolume = 45;
+const ScrapeFullSpeedKmh = 30;
+/** How likely a wheelset's run over a diverging frog is to scrape. */
+const ScrapeChance = 0.45;
+/** A new scrape starts only once the last one has mostly died away. */
+const ScrapeGapSeconds = 0.6;
+const ScrapePitchSpread = 0.08;
 
 /** Recordings in public/sounds that replace generated sounds (see public/sounds/README.md). */
-const Recordings = ['crossing_bell', 'horn_high', 'horn_low'] as const;
+const Recordings = ['crossing_bell', 'horn_high', 'horn_low', 'vigilance_beep', 'turnout_clacks', 'turnout_scrape'] as const;
 
 const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high);
 
@@ -133,12 +168,13 @@ function generatedHorn(context: BaseAudioContext, hz: number, overtones: readonl
   const click = noiseSource(4242);
   const loopStart = HornValveDelaySeconds + HornAttackSeconds;
   const loopEnd = loopStart + 1; // a whole number of cycles at these frequencies
-  const seconds = loopEnd + HornReleaseSeconds * 2;
+  const seconds = loopEnd + 8 * ToneDecaySeconds;
   const buffer = synthesise(context, seconds, (t) => {
     const button = t < ClickSeconds ? ClickLevel * Math.exp(-ClickDecayPerSecond * t) * (0.5 * click.next() + 0.6 * Math.sin(TwoPi * ClickHz * t)) : 0;
     if (t < HornValveDelaySeconds) return button;
     const swell = Math.min((t - HornValveDelaySeconds) / HornAttackSeconds, 1);
-    const fade = t > loopEnd ? Math.exp((-3 * (t - loopEnd)) / HornReleaseSeconds) * edges(t, seconds, 0.02) : 1;
+    // Dies away as the recorded horns do once their valve closes.
+    const fade = t > loopEnd ? Math.exp(-(t - loopEnd) / ToneDecaySeconds) * edges(t, seconds, 0.02) : 1;
     return button + level * swell * fade * harmonics(t, hz, overtones, 1);
   });
   return { buffer, loopStart, loopEnd, releaseAt: loopEnd };
@@ -216,16 +252,22 @@ function generateBuffers(context: BaseAudioContext) {
       const tone = Math.sin(TwoPi * BellHz * t) + 0.5 * Math.sin(TwoPi * BellHz * 2.76 * t) + 0.25 * Math.sin(TwoPi * BellHz * 5.4 * t);
       return 0.6 * Math.exp(-BellDecayPerSecond * t) * tone * edges(t, BellStrokeSeconds, 0.002);
     }),
-    // The alarm: a tone for the first half of each period.
-    alarm: synthesise(context, AlarmPeriodSeconds, (t) => {
-      const half = AlarmPeriodSeconds / 2;
-      return t >= half ? 0 : 0.7 * Math.sin(TwoPi * AlarmHz * t) * edges(t, half);
-    }),
-    // The alert: two short notes, high then low.
-    alert: synthesise(context, 2 * AlertNoteSeconds, (t) => {
-      const first = t < AlertNoteSeconds;
-      const local = first ? t : t - AlertNoteSeconds;
-      return 0.7 * Math.sin(TwoPi * (first ? AlertFirstHz : AlertSecondHz) * t) * edges(local, AlertNoteSeconds, 0.01);
+    // The beep: a short onset, then the steady tone (looped while it sounds).
+    beep: synthesise(
+      context,
+      BeepRecording.loopStart + GeneratedBeepLoopSeconds,
+      (t) => harmonics(t, BeepHz, BeepHarmonics, 0.7) * Math.min(t / 0.003, 1),
+    ),
+    // The door warning: two short notes, high then low.
+    alert: synthesise(context, AlertSeconds, (t) => {
+      // Each note dies away as the other tones in the cab do, the first under the second.
+      const note = (hz: number, start: number) => {
+        const local = t - start;
+        if (local < 0) return 0;
+        const fade = local < AlertNoteSeconds ? 1 : Math.exp(-(local - AlertNoteSeconds) / ToneDecaySeconds);
+        return Math.sin(TwoPi * hz * local) * Math.min(local / 0.005, 1) * fade;
+      };
+      return 0.7 * (note(AlertFirstHz, 0) + note(AlertSecondHz, AlertNoteSeconds)) * edges(t, AlertSeconds, 0.002);
     }),
     // The hiss: low-passed noise, loud at first and fading.
     hiss: synthesise(context, HissSeconds, (t) => {
@@ -282,6 +324,21 @@ function generateBuffers(context: BaseAudioContext) {
       };
       return 0.45 * (note(ChimeHighHz, 0) + note(ChimeLowHz, ChimeGapSeconds)) * edges(t, ChimeSeconds, 0.05);
     }),
+    // Turnout clacks, laid out as the recording: a knock in each slot, each a little different.
+    clacks: synthesise(context, ClackSlots * ClackSlotSeconds, (t) => {
+      const slot = Math.floor(t / ClackSlotSeconds);
+      const local = t - slot * ClackSlotSeconds;
+      if (local > ClackSeconds) return 0;
+      const hz = 140 + 25 * slot;
+      return (0.7 * Math.sin(TwoPi * hz * local) * Math.exp(-30 * local) + 0.4 * clunk.next() * Math.exp(-90 * local)) * edges(local, ClackSeconds, 0.002);
+    }),
+    // The flanges scraping: high, rough noise, sharp at first and dying away.
+    scrape: synthesise(context, 0.9, (t) => {
+      const n = sand.next();
+      sandLow += 0.6 * (n - sandLow);
+      const envelope = Math.min(t / 0.005, 1) * (0.35 + 0.65 * Math.exp(-t / 0.08)) * Math.min((0.9 - t) / 0.2, 1);
+      return 0.8 * (n - sandLow) * envelope;
+    }),
     // The clunk: a dull knock, a low tone and a short click.
     clunk: synthesise(
       context,
@@ -328,6 +385,68 @@ class LoopingSound {
   }
 }
 
+/**
+ * The safety system's beeper: a beep held for as long as it is wanted, or a short one, either
+ * way fading away at the end rather than stopping dead.
+ */
+class Beeper {
+  private sounding: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
+  /** When the last short beep has died away. */
+  private quietAt = 0;
+
+  constructor(
+    private readonly context: AudioContext,
+    public sample: { buffer: AudioBuffer; loopStart: number; loopEnd: number },
+  ) {}
+
+  /** Sounds while `on`, fading away once it is not. */
+  hold(on: boolean, volume: number): void {
+    if (on && !this.sounding) this.sounding = this.start(volume);
+    else if (!on && this.sounding) this.fade(this.context.currentTime);
+  }
+
+  /** A short beep `seconds` long (unless one is already sounding). */
+  once(seconds: number, volume: number): void {
+    if (this.sounding || this.context.currentTime < this.quietAt) return;
+    this.sounding = this.start(volume);
+    this.fade(this.context.currentTime + seconds);
+    this.quietAt = this.context.currentTime + seconds + 4 * ToneDecaySeconds;
+  }
+
+  stop(): void {
+    this.sounding?.source.stop();
+    this.sounding = null;
+  }
+
+  private start(volume: number): { source: AudioBufferSourceNode; gain: GainNode } {
+    const source = this.context.createBufferSource();
+    source.buffer = this.sample.buffer;
+    source.loop = true;
+    source.loopStart = this.sample.loopStart;
+    source.loopEnd = this.sample.loopEnd;
+    const gain = this.context.createGain();
+    gain.gain.value = volume / 100;
+    source.connect(gain).connect(this.context.destination);
+    source.onended = () => gain.disconnect();
+    source.start();
+    return { source, gain };
+  }
+
+  /** Dies away from `at` as the horn tones do, sliding down in pitch, and is gone after that. */
+  private fade(at: number): void {
+    const sounding = this.sounding;
+    if (!sounding) return;
+    this.sounding = null;
+    const end = at + 8 * ToneDecaySeconds;
+    sounding.gain.gain.setTargetAtTime(0, at, ToneDecaySeconds);
+    const pitch = sounding.source.playbackRate;
+    pitch.setValueAtTime(1, at);
+    pitch.linearRampToValueAtTime(BeepDropRatio, at + BeepDropSeconds);
+    pitch.exponentialRampToValueAtTime(BeepTailRatio, end);
+    sounding.source.stop(end);
+  }
+}
+
 /** The doors' sounds: the air of the plug doors, the closing warning and the lock. */
 const DoorAirVolume = 45;
 const DoorAirPitch = 1.5;
@@ -354,7 +473,11 @@ const SandVolume = 18;
 export class SoundEffects {
   private context: AudioContext | null = null;
   private buffers: Buffers | null = null;
-  private loops: Record<'bell' | 'alarm' | 'motor' | 'rumble' | 'sand', LoopingSound> | null = null;
+  private loops: Record<'bell' | 'motor' | 'rumble' | 'sand', LoopingSound> | null = null;
+  private beeper: Beeper | null = null;
+  private turnouts: TurnoutPasses | null = null;
+  private variation = 1;
+  private scrapeQuietAt = 0;
   private horns: { high: HornVoice; low: HornVoice } | null = null;
   private oneShots: Partial<Record<BufferName, AudioBufferSourceNode>> = {};
 
@@ -382,11 +505,11 @@ export class SoundEffects {
     this.buffers = buffers;
     this.loops = {
       bell: new LoopingSound(context, () => buffers.bell),
-      alarm: new LoopingSound(context, () => buffers.alarm),
       motor: new LoopingSound(context, () => buffers.motor),
       rumble: new LoopingSound(context, () => buffers.rumble),
       sand: new LoopingSound(context, () => buffers.sand),
     };
+    this.beeper = new Beeper(context, { buffer: buffers.beep, loopStart: BeepRecording.loopStart, loopEnd: BeepRecording.loopStart + GeneratedBeepLoopSeconds });
     this.horns = {
       high: new HornVoice(context, generatedHorn(context, HornHighHz, HornHighOvertones, HornHighLevel)),
       low: new HornVoice(context, generatedHorn(context, HornLowHz, HornLowOvertones, HornLowLevel)),
@@ -397,8 +520,9 @@ export class SoundEffects {
   /** A new run: forget the previous run's state so nothing fires on the first frame. */
   newRun(run: RailwaySimulation): void {
     this.remember(run);
+    this.turnouts = null;
     this.loops?.bell.stop();
-    this.loops?.alarm.stop();
+    this.beeper?.stop();
     for (const source of Object.values(this.oneShots)) source?.stop();
     this.oneShots = {};
   }
@@ -434,11 +558,24 @@ export class SoundEffects {
     loops.motor.set(speed > 0.5 || notch > 0, notch > 0 ? MotorVolumePerNotch * notch : MotorIdleVolume, MotorPitchAtStandstill + MotorPitchPerKmh * speed);
     const pace = Math.min(speed / RumbleLineSpeedKmh, 1.2);
     loops.rumble.set(speed > 0.5, RumbleVolumeAtLineSpeed * pace, RumblePitchAtStandstill + RumblePitchPerKmh * speed);
-    loops.alarm.set(protection.vigilanceAlarm, AlarmVolume);
+    this.beeper?.hold(protection.vigilanceAlarm, BeepVolume);
     loops.sand.set(run.sanding, SandVolume);
 
-    // One-shots on changes: a more restrictive cab signal, the emergency brake applied, an arc.
-    if (protection.cabAspect > this.lastCabAspect && protection.cabAspect !== CabAspect.Green) this.play('alert', AlertVolume);
+    // Turnouts on the route: the wheelsets clattering over the points and frogs, louder with
+    // speed; on a diverging route a scrape now and then as a wheelset runs over the frog.
+    this.turnouts ??= new TurnoutPasses(run.track);
+    const hits = this.turnouts.update(train, run.playerPath);
+    const clatter = clamp(0.25 + speed / 60, 0, 1.2);
+    for (const hit of hits) {
+      const near = 1 / (1 + (hit.fromCabMeters / ClackHalfVolumeMeters) ** 2);
+      this.clack(ClackVolume * clatter * near * (hit.frog ? 1 : PointsClackShare));
+      if (hit.frog && hit.diverging && this.random() < ScrapeChance)
+        this.scrape(ScrapeVolume * near * clamp(speed / ScrapeFullSpeedKmh, 0.2, 1));
+    }
+
+    // One-shots on changes: the beep when the cab signal changes (unless the alarm already
+    // beeps), the emergency brake applied, an arc.
+    if (protection.cabAspect !== this.lastCabAspect && !protection.vigilanceAlarm) this.beeper?.once(BeepSeconds, BeepVolume);
     if (protection.emergencyBrake && !this.lastEmergency) this.play('hiss', HissVolume);
     if (run.secondsSinceArc < this.lastArcAge) this.play('arc', ArcVolume);
     // Pantograph sparks, each snap at a slightly different pitch.
@@ -500,6 +637,41 @@ export class SoundEffects {
     this.oneShots[name] = source;
   }
 
+  /** 0..1, different every time (a small linear congruential generator). */
+  private random(): number {
+    this.variation = (Math.imul(this.variation, 1103515245) + 12345) >>> 0;
+    return (this.variation >>> 8) / (1 << 24);
+  }
+
+  /** One wheelset's clack: one of the recorded knocks at random, at a slightly varied pitch. */
+  private clack(volume: number): void {
+    if (!this.buffers) return;
+    const pick = Math.floor(this.random() * ClackSlots);
+    this.overlapping(this.buffers.clacks, volume, 1 + ClackPitchSpread * (this.random() - 0.5), pick * ClackSlotSeconds, ClackSeconds);
+  }
+
+  /** The flanges scraping: the whole recording once, unless the last scrape still sounds. */
+  private scrape(volume: number): void {
+    const context = this.context;
+    if (!context || !this.buffers || context.currentTime < this.scrapeQuietAt) return;
+    this.scrapeQuietAt = context.currentTime + ScrapeGapSeconds;
+    this.overlapping(this.buffers.scrape, volume, 1 + ScrapePitchSpread * (this.random() - 0.5));
+  }
+
+  /** Plays (part of) a buffer through its own gain, over whatever else is sounding. */
+  private overlapping(buffer: AudioBuffer, volume: number, pitch: number, offset = 0, seconds?: number): void {
+    const context = this.context;
+    if (!context || volume < 0.5) return;
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = pitch;
+    const gain = context.createGain();
+    gain.gain.value = volume / 100;
+    source.connect(gain).connect(context.destination);
+    source.onended = () => gain.disconnect();
+    source.start(0, offset, seconds);
+  }
+
   /** Replaces a generated sound with a recording. */
   private async loadRecording(name: (typeof Recordings)[number]): Promise<void> {
     const context = this.context;
@@ -512,6 +684,12 @@ export class SoundEffects {
         const voice = name === 'horn_high' ? this.horns.high : this.horns.low;
         voice.sample = { buffer, ...HornRecordings[name] };
       }
+      if (name === 'vigilance_beep') {
+        this.buffers.beep = buffer;
+        if (this.beeper) this.beeper.sample = { buffer, ...BeepRecording };
+      }
+      if (name === 'turnout_clacks') this.buffers.clacks = buffer;
+      if (name === 'turnout_scrape') this.buffers.scrape = buffer;
       if (name === 'crossing_bell') {
         this.buffers.bell = buffer;
         // A bell already ringing picks the recording up at its next start.
