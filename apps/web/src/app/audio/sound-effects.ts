@@ -20,6 +20,8 @@ const HornLowHz = 373;
 const HornLowOvertones = [1, 0.4, 0.1, 0.045, 0.025, 0.05, 0.025, 0, 0.05];
 const HornLowLevel = 0.9;
 const HornVolume = 100;
+/** The high tone is recorded quieter than the low one; in the cab both are about as loud. */
+const HornHighVolume = 190;
 const HornValveDelaySeconds = 0.12;
 const HornAttackSeconds = 0.08;
 /** Where the steady part of each recording loops, and where its recorded release begins. */
@@ -98,13 +100,15 @@ const RumbleVolumeAtLineSpeed = 45;
 const RumbleLineSpeedKmh = 120;
 const RumblePitchAtStandstill = 0.6;
 const RumblePitchPerKmh = 0.006;
+/** Heard through the cab's floor and walls, the rumble is muffled: no hiss above this. */
+const RumbleMuffleHz = 260;
 // Turnouts (recordings turnout_clacks and turnout_scrape): each wheelset clatters over the switch
 // points and the frog, quieter further back along the train. On a diverging route the flanges
 // now and then scrape as a wheelset runs over the frog: the whole recorded scrape, played once.
 const ClackSlots = 6;
 const ClackSlotSeconds = 0.5;
 const ClackSeconds = 0.35;
-const ClackVolume = 80;
+const ClackVolume = 170;
 const PointsClackShare = 0.6;
 const ClackHalfVolumeMeters = 15;
 const ClackPitchSpread = 0.12;
@@ -120,6 +124,26 @@ const ScrapePitchSpread = 0.08;
 const Recordings = ['crossing_bell', 'horn_high', 'horn_low', 'vigilance_beep', 'turnout_clacks', 'turnout_scrape'] as const;
 
 const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high);
+
+/**
+ * Where every sound goes: a limiter before the speakers, so loud moments together (the horn over
+ * the clatter) are evened out rather than clipped.
+ */
+const outputs = new WeakMap<BaseAudioContext, AudioNode>();
+function output(context: BaseAudioContext): AudioNode {
+  let node = outputs.get(context);
+  if (!node) {
+    const limiter = context.createDynamicsCompressor();
+    limiter.threshold.value = -6;
+    limiter.knee.value = 4;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.15;
+    limiter.connect(context.destination);
+    outputs.set(context, (node = limiter));
+  }
+  return node;
+}
 
 /** 0 at both ends of [0, length], 1 in between, ramping over `fade` seconds. */
 const edges = (t: number, length: number, fade = EdgeFadeSeconds) => clamp(Math.min(t, length - t) / fade, 0, 1);
@@ -191,6 +215,7 @@ class HornVoice {
   constructor(
     private readonly context: AudioContext,
     public sample: HornSample,
+    private readonly volume = HornVolume,
   ) {}
 
   press(): void {
@@ -211,7 +236,7 @@ class HornVoice {
     held.source.stop(now + HornHandOverSeconds);
     this.dying?.source.stop();
     this.dying = this.start(this.sample.releaseAt, 0);
-    this.dying.gain.gain.linearRampToValueAtTime(HornVolume / 100, now + HornHandOverSeconds);
+    this.dying.gain.gain.linearRampToValueAtTime(this.volume / 100, now + HornHandOverSeconds);
   }
 
   stop(): void {
@@ -223,8 +248,8 @@ class HornVoice {
     const source = this.context.createBufferSource();
     source.buffer = this.sample.buffer;
     const gain = this.context.createGain();
-    gain.gain.setValueAtTime((HornVolume / 100) * level, this.context.currentTime);
-    source.connect(gain).connect(this.context.destination);
+    gain.gain.setValueAtTime((this.volume / 100) * level, this.context.currentTime);
+    source.connect(gain).connect(output(this.context));
     source.onended = () => gain.disconnect();
     source.start(0, offset);
     return { source, gain };
@@ -359,9 +384,23 @@ class LoopingSound {
   constructor(
     private readonly context: AudioContext,
     private readonly buffer: () => AudioBuffer,
+    muffleHz?: number,
   ) {
     this.gain = context.createGain();
-    this.gain.connect(context.destination);
+    if (muffleHz === undefined) {
+      this.gain.connect(output(context));
+    } else {
+      // Two gentle low-passes in a row: the highs fall away steeply, without a resonant peak.
+      let last: AudioNode = this.gain;
+      for (let i = 0; i < 2; ++i) {
+        const filter = context.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = muffleHz;
+        filter.Q.value = 0.5;
+        last = last.connect(filter);
+      }
+      last.connect(output(context));
+    }
   }
 
   set(on: boolean, volume: number, pitch = 1): void {
@@ -426,7 +465,7 @@ class Beeper {
     source.loopEnd = this.sample.loopEnd;
     const gain = this.context.createGain();
     gain.gain.value = volume / 100;
-    source.connect(gain).connect(this.context.destination);
+    source.connect(gain).connect(output(this.context));
     source.onended = () => gain.disconnect();
     source.start();
     return { source, gain };
@@ -506,12 +545,12 @@ export class SoundEffects {
     this.loops = {
       bell: new LoopingSound(context, () => buffers.bell),
       motor: new LoopingSound(context, () => buffers.motor),
-      rumble: new LoopingSound(context, () => buffers.rumble),
+      rumble: new LoopingSound(context, () => buffers.rumble, RumbleMuffleHz),
       sand: new LoopingSound(context, () => buffers.sand),
     };
     this.beeper = new Beeper(context, { buffer: buffers.beep, loopStart: BeepRecording.loopStart, loopEnd: BeepRecording.loopStart + GeneratedBeepLoopSeconds });
     this.horns = {
-      high: new HornVoice(context, generatedHorn(context, HornHighHz, HornHighOvertones, HornHighLevel)),
+      high: new HornVoice(context, generatedHorn(context, HornHighHz, HornHighOvertones, HornHighLevel), HornHighVolume),
       low: new HornVoice(context, generatedHorn(context, HornLowHz, HornLowOvertones, HornLowLevel)),
     };
     for (const name of Recordings) void this.loadRecording(name);
@@ -628,7 +667,7 @@ export class SoundEffects {
     source.playbackRate.value = pitch;
     const gain = context.createGain();
     gain.gain.value = volume / 100;
-    source.connect(gain).connect(context.destination);
+    source.connect(gain).connect(output(context));
     source.onended = () => {
       gain.disconnect();
       if (this.oneShots[name] === source) delete this.oneShots[name];
@@ -667,7 +706,7 @@ export class SoundEffects {
     source.playbackRate.value = pitch;
     const gain = context.createGain();
     gain.gain.value = volume / 100;
-    source.connect(gain).connect(context.destination);
+    source.connect(gain).connect(output(context));
     source.onended = () => gain.disconnect();
     source.start(0, offset, seconds);
   }

@@ -6,6 +6,7 @@ import { CarCount, RoofTop } from './flirt/flirt-dimensions';
 import { GeometryBuilder } from './geometry-builder';
 import { RailTopHeight } from './track-mesh';
 import { CabView } from './scene-view';
+import { sheltered } from './surface-weather';
 
 // The pantograph (C++ render::pantograph), in metres above the rail top.
 const Panto = {
@@ -82,7 +83,9 @@ export class TrainMesh {
   ) {
     const lit = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
     const glow = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
-    this.disposables.push(lit, glow);
+    // The cab's inside is under a roof: no snow lies and no rain darkens it.
+    const indoors = sheltered(lit.clone());
+    this.disposables.push(lit, glow, indoors);
     this.carLength = lengthMeters / CarCount;
     let frontNose: THREE.Object3D | undefined;
     let frontNoseFromCab: THREE.Object3D | undefined;
@@ -108,7 +111,7 @@ export class TrainMesh {
       if (parts.frontNoseFromCab) frontNoseFromCab = keep(parts.frontNoseFromCab);
       if (car === 1) inner.add(this.pantograph);
       if (car === CarCount - 1 && withCab) {
-        this.cab = new CabInterior(lengthMeters, lit, glow);
+        this.cab = new CabInterior(lengthMeters, indoors, glow);
         this.cab.group.visible = false;
         this.deskLight.position.set(lengthMeters - CabLightFromFront, CabLightHeight, 0);
         this.cab.group.add(this.deskLight);

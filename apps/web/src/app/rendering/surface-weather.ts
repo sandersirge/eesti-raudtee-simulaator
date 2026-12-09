@@ -7,7 +7,8 @@ import { Frame, SceneLayer } from './scene-view';
  * surface of the scene: the ground, the ballast and sleepers, the trees, the roofs, the
  * platforms. It is a small addition to three.js's Lambert shader, so the parts of the scene need
  * not know about the weather; this layer only sets the two shared values. The polished rail tops
- * (a different material) stay bright, as the wheels keep them clean.
+ * (a different material) stay bright, as the wheels keep them clean. Materials marked
+ * `sheltered` (the inside of the cab) are left as they are.
  */
 const SurfaceUniforms = {
   snowCover: { value: 0 },
@@ -31,12 +32,23 @@ const WetDarkening = 0.38;
 
 let installed = false;
 
+/** Marks a Lambert material as indoors: the weather leaves it as it is. */
+export function sheltered<M extends THREE.MeshLambertMaterial>(material: M): M {
+  material.userData['sheltered'] = true;
+  return material;
+}
+
 /** Adds the snow and wetness to the Lambert shader (once, before any Lambert material compiles). */
 export function installSurfaceWeather(): void {
   if (installed) return;
   installed = true;
   const lambert = THREE.MeshLambertMaterial.prototype;
-  lambert.onBeforeCompile = (shader) => {
+  // Sheltered materials get the plain shader (a program of their own).
+  lambert.customProgramCacheKey = function (this: THREE.MeshLambertMaterial) {
+    return this.userData['sheltered'] ? 'sheltered' : 'weather';
+  };
+  lambert.onBeforeCompile = function (this: THREE.MeshLambertMaterial, shader) {
+    if (this.userData['sheltered']) return;
     shader.uniforms['snowCover'] = SurfaceUniforms.snowCover;
     shader.uniforms['wetness'] = SurfaceUniforms.wetness;
     shader.vertexShader = shader.vertexShader

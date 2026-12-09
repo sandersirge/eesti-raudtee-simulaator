@@ -13,6 +13,16 @@ const SnowSpeed = 1.1;
 const SnowSway = 0.4;
 /** Longest step the particles take (after a pause). */
 const MaxStepSeconds = 0.1;
+/**
+ * In the driver's view no rain or snow falls inside the cab: the space round the driver's eye up
+ * to the windscreen, between the side walls and from the floor to the roof (and the train behind).
+ */
+const CabWindscreenAhead = 0.9;
+const CabHalfWidth = 1.45;
+const CabFloorBelowEye = 2.6;
+const CabRoofAboveEye = 1.3;
+/** Where hidden particles are put: far below the ground. */
+const HiddenY = -1e4;
 
 const wrap = (value: number, center: number, size: number) => center + ((((value - center + size / 2) % size) + size) % size) - size / 2;
 
@@ -38,6 +48,8 @@ export class PrecipitationLayer implements SceneLayer {
   private readonly drops = new Float32Array(RainDrops * 3);
   private readonly rainPositions = new Float32Array(RainDrops * 6);
   private readonly flakes = new Float32Array(SnowFlakes * 3);
+  /** The flakes as drawn: where they are, less those inside the cab. */
+  private readonly shownFlakes = new Float32Array(SnowFlakes * 3);
   private readonly rain: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   private readonly snow: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
   private readonly flake = flakeTexture();
@@ -60,7 +72,7 @@ export class PrecipitationLayer implements SceneLayer {
       new THREE.LineBasicMaterial({ color: 0xb8c4d0, transparent: true, opacity: 0.45, depthWrite: false }),
     );
     const snowGeometry = new THREE.BufferGeometry();
-    snowGeometry.setAttribute('position', new THREE.BufferAttribute(this.flakes, 3).setUsage(THREE.DynamicDrawUsage));
+    snowGeometry.setAttribute('position', new THREE.BufferAttribute(this.shownFlakes, 3).setUsage(THREE.DynamicDrawUsage));
     this.snow = new THREE.Points(
       snowGeometry,
       new THREE.PointsMaterial({ map: this.flake, size: 0.16, transparent: true, depthWrite: false, color: 0xf4f6fa }),
@@ -72,7 +84,7 @@ export class PrecipitationLayer implements SceneLayer {
     this.group.add(this.rain, this.snow);
   }
 
-  update({ view, camera }: Frame): void {
+  update({ view, camera, cabView }: Frame): void {
     const kind = precipitationOf(view.weather);
     const now = view.simulationTimeSeconds;
     const step = this.lastTime === null ? 0 : Math.min(Math.max(now - this.lastTime, 0), MaxStepSeconds);
@@ -81,6 +93,13 @@ export class PrecipitationLayer implements SceneLayer {
     this.snow.visible = kind === Precipitation.Snow;
     const eye = camera.position;
     const groundY = Math.max(0, eye.y - BoxSize.y / 2);
+    const ahead = view.playerTrain.direction;
+    const inCab = (x: number, y: number, z: number) =>
+      cabView &&
+      (x - eye.x) * ahead < CabWindscreenAhead &&
+      Math.abs(z - eye.z) < CabHalfWidth &&
+      y > eye.y - CabFloorBelowEye &&
+      y < eye.y + CabRoofAboveEye;
     if (this.rain.visible) {
       const p = this.drops;
       const out = this.rainPositions;
@@ -91,7 +110,7 @@ export class PrecipitationLayer implements SceneLayer {
         const z = wrap(p[i + 2], eye.z, BoxSize.z);
         p[i] = x;
         p[i + 2] = z;
-        const y = groundY + p[i + 1];
+        const y = inCab(x, groundY + p[i + 1], z) ? HiddenY : groundY + p[i + 1];
         out[j] = x;
         out[j + 1] = y;
         out[j + 2] = z;
@@ -110,6 +129,10 @@ export class PrecipitationLayer implements SceneLayer {
         p[i + 1] -= SnowSpeed * step;
         if (p[i + 1] < groundY) p[i + 1] += BoxSize.y;
         else if (p[i + 1] > groundY + BoxSize.y) p[i + 1] -= BoxSize.y;
+        const shown = this.shownFlakes;
+        shown[i] = p[i];
+        shown[i + 1] = inCab(p[i], p[i + 1], p[i + 2]) ? HiddenY : p[i + 1];
+        shown[i + 2] = p[i + 2];
       }
       this.snow.geometry.attributes['position'].needsUpdate = true;
     }
