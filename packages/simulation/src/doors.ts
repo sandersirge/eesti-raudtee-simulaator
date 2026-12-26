@@ -3,7 +3,7 @@ import { TimetableStop } from './timetable';
 
 /** Plug doors swing out and slide open in this time, and shut (after the warning tone) in this. */
 export const DoorOpeningSeconds = 3;
-export const DoorClosingSeconds = 4;
+export const DoorClosingSeconds = 5.2; // as recorded on an Elron FLIRT: beeping from the start, locked at the end
 /** Passengers through all the open doors of one side, per second (six double doors). */
 const PassengersPerSecond = 4.5;
 /** Who waits on the platform: at a station, at a halt. */

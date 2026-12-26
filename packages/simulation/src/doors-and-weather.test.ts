@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as C from './constants';
-import { DoorState } from './doors';
+import { DoorClosingSeconds, DoorState } from './doors';
 import { RailwaySimulation } from './railway-simulation';
 import { Train } from './train';
 import { adhesionLimit, Weather } from './weather';
@@ -28,7 +28,7 @@ describe('doors and passengers', () => {
     expect(passengers.exchangeDone).toBe(true);
     expect(passengers.onBoard).toBeGreaterThan(0);
     simulation.toggleDoors();
-    run(simulation, 5);
+    run(simulation, DoorClosingSeconds + 0.5);
     expect(doors.closed).toBe(true);
     run(simulation, 5, C.MaxTractionNotch);
     expect(simulation.playerTrain.speedKmh).toBeGreaterThan(0);

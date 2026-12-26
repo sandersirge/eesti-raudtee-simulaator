@@ -1,4 +1,6 @@
-import { CabAspect, DoorState, RailwaySimulation } from '@raudtee/simulation';
+import { CabAspect, DoorClosingSeconds, DoorState, EmergencyBrakeNotch, MaxTractionNotch, RailwaySimulation } from '@raudtee/simulation';
+import { RecordedDrive } from './recorded-drive';
+import { TractionMotorSound } from './traction-motor';
 import { TurnoutPasses } from './turnout-passes';
 
 // Sound settings (C++ app/SoundSettings.hpp). Volumes are SFML volumes (0-100), frequencies in
@@ -64,13 +66,12 @@ const ToneDecaySeconds = 0.045;
 const BeepDropRatio = 0.62;
 const BeepDropSeconds = 0.075;
 const BeepTailRatio = 0.45;
-// The doors' closing warning: two short notes, high then low.
-const AlertFirstHz = 1320;
-const AlertSecondHz = 990;
-const AlertNoteSeconds = 0.14;
-const AlertSeconds = 2 * AlertNoteSeconds + 8 * ToneDecaySeconds;
 // Air rushing out of the brake pipe when the emergency brake is applied.
-const HissSeconds = 2.2;
+// One long hiss for each application (the driver's HÄDA or the protection's): loud at once,
+// holding a moment, then dying away smoothly to nothing.
+const HissSeconds = 7;
+const HissHoldSeconds = 1.2;
+const HissDecaySeconds = 1.5;
 const HissVolume = 60;
 // An arc at the pantograph: a hard crack, then crackling with a 100 Hz buzz, dying away.
 const ArcSeconds = 1.1;
@@ -80,7 +81,7 @@ const ArcPopsPerSecond = 70;
 const ArcVolume = 85;
 // A pantograph spark: a sharp snap, each a little different.
 const SparkSeconds = 0.09;
-const SparkVolume = 45;
+const SparkVolume = 70;
 const SparkPitchSpread = 0.25;
 // The pantograph moving: air into or out of its cylinder, then a clunk at either end.
 const PantographAirSeconds = 1.4;
@@ -89,30 +90,39 @@ const PantographLowerAirPitch = 1.35;
 const ClunkSeconds = 0.25;
 const ClunkHz = 85;
 const ClunkVolume = 70;
-// Traction motors: a whine whose pitch follows the speed, louder with more traction.
+// The electric train's drive (traction-motor.ts), under power and under the electric brake.
+const TractionVolume = 75;
+/** The recorded drive and running (recorded-drive.ts), which replace the generated ones. */
+const RecordedDriveVolume = 100;
+// The diesel train's engine: a buzzing tone whose pitch follows the speed, louder with more power.
 const MotorHz = 110;
 const MotorPitchAtStandstill = 0.5;
 const MotorPitchPerKmh = 0.022;
 const MotorIdleVolume = 4;
 const MotorVolumePerNotch = 9;
 // Wheels on the (continuously welded) rails: a rumble rising with the speed.
-const RumbleVolumeAtLineSpeed = 45;
+const RumbleVolumeAtLineSpeed = 56;
 const RumbleLineSpeedKmh = 120;
 const RumblePitchAtStandstill = 0.6;
 const RumblePitchPerKmh = 0.006;
 /** Heard through the cab's floor and walls, the rumble is muffled: no hiss above this. */
 const RumbleMuffleHz = 260;
+/**
+ * Sounds from outside the cab (the wheels on the turnouts, the pantograph on the roof) are heard
+ * through its body: their highs fall away above this, the clatter's knock comes through.
+ */
+const OutsideMuffleHz = 1700;
 // Turnouts (recordings turnout_clacks and turnout_scrape): each wheelset clatters over the switch
 // points and the frog, quieter further back along the train. On a diverging route the flanges
 // now and then scrape as a wheelset runs over the frog: the whole recorded scrape, played once.
 const ClackSlots = 6;
 const ClackSlotSeconds = 0.5;
 const ClackSeconds = 0.35;
-const ClackVolume = 170;
+const ClackVolume = 190;
 const PointsClackShare = 0.6;
 const ClackHalfVolumeMeters = 15;
 const ClackPitchSpread = 0.12;
-const ScrapeVolume = 45;
+const ScrapeVolume = 85;
 const ScrapeFullSpeedKmh = 30;
 /** How likely a wheelset's run over a diverging frog is to scrape. */
 const ScrapeChance = 0.45;
@@ -121,7 +131,19 @@ const ScrapeGapSeconds = 0.6;
 const ScrapePitchSpread = 0.08;
 
 /** Recordings in public/sounds that replace generated sounds (see public/sounds/README.md). */
-const Recordings = ['crossing_bell', 'horn_high', 'horn_low', 'vigilance_beep', 'turnout_clacks', 'turnout_scrape'] as const;
+const Recordings = [
+  'crossing_bell',
+  'horn_high',
+  'horn_low',
+  'vigilance_beep',
+  'turnout_clacks',
+  'turnout_scrape',
+  'flirt_power',
+  'flirt_brake',
+  'flirt_running',
+  'door_open',
+  'door_close',
+] as const;
 
 const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high);
 
@@ -167,6 +189,24 @@ function noiseSource(seed: number): { next(): number; unit(): number } {
     return (state >>> 8) / (1 << 24);
   };
   return { next: () => step() * 2 - 1, unit: step };
+}
+
+/**
+ * A noise buffer made to loop without a seam: its last `blend` seconds are faded into its start
+ * (at equal power, as the two are unrelated noise) and then left off.
+ */
+function seamless(context: BaseAudioContext, buffer: AudioBuffer, blend: number): AudioBuffer {
+  const data = buffer.getChannelData(0);
+  const fade = Math.floor(blend * buffer.sampleRate);
+  const length = data.length - fade;
+  const out = context.createBuffer(1, length, buffer.sampleRate);
+  const loop = out.getChannelData(0);
+  loop.set(data.subarray(0, length));
+  for (let i = 0; i < fade; ++i) {
+    const w = i / fade;
+    loop[i] = data[i] * Math.sqrt(w) + data[length + i] * Math.sqrt(1 - w);
+  }
+  return out;
 }
 
 /** A mono buffer of `seconds` from wave(t) in -1..1. */
@@ -260,11 +300,14 @@ class HornVoice {
 function generateBuffers(context: BaseAudioContext) {
   const hiss = noiseSource(12345);
   let hissFiltered = 0;
+  let hissLow = 0;
   const rumble = noiseSource(777);
   let rumbleLow = 0;
   const arc = noiseSource(9001);
   let pop = 0;
   const spark = noiseSource(31337);
+  const door = noiseSource(2024);
+  let doorLow = 0;
   const air = noiseSource(2024);
   let airLow = 0;
   let airLower = 0;
@@ -283,22 +326,14 @@ function generateBuffers(context: BaseAudioContext) {
       BeepRecording.loopStart + GeneratedBeepLoopSeconds,
       (t) => harmonics(t, BeepHz, BeepHarmonics, 0.7) * Math.min(t / 0.003, 1),
     ),
-    // The door warning: two short notes, high then low.
-    alert: synthesise(context, AlertSeconds, (t) => {
-      // Each note dies away as the other tones in the cab do, the first under the second.
-      const note = (hz: number, start: number) => {
-        const local = t - start;
-        if (local < 0) return 0;
-        const fade = local < AlertNoteSeconds ? 1 : Math.exp(-(local - AlertNoteSeconds) / ToneDecaySeconds);
-        return Math.sin(TwoPi * hz * local) * Math.min(local / 0.005, 1) * fade;
-      };
-      return 0.7 * (note(AlertFirstHz, 0) + note(AlertSecondHz, AlertNoteSeconds)) * edges(t, AlertSeconds, 0.002);
-    }),
-    // The hiss: low-passed noise, loud at first and fading.
+    // The hiss: band-limited noise, loud at once, then dying away smoothly to silence.
     hiss: synthesise(context, HissSeconds, (t) => {
-      hissFiltered += 0.35 * (hiss.next() - hissFiltered);
-      const envelope = Math.min(t / 0.05, 1) * Math.exp(-1.4 * t);
-      return 1.6 * hissFiltered * envelope * edges(t, HissSeconds, 0.05);
+      const n = hiss.next();
+      hissFiltered += 0.35 * (n - hissFiltered);
+      hissLow += 0.02 * (hissFiltered - hissLow);
+      const decay = t < HissHoldSeconds ? 1 : Math.exp(-(t - HissHoldSeconds) / HissDecaySeconds);
+      const end = t > HissSeconds - 1 ? 0.5 + 0.5 * Math.cos(Math.PI * (t - (HissSeconds - 1))) : 1;
+      return 1.6 * (hissFiltered - hissLow) * Math.min(t / 0.03, 1) * decay * end;
     }),
     // The motor: a buzzing tone with a ripple, one second so it loops cleanly.
     motor: synthesise(context, 1, (t) => {
@@ -333,12 +368,17 @@ function generateBuffers(context: BaseAudioContext) {
       const envelope = Math.min(t / 0.08, 1) * Math.exp(-2.2 * t);
       return 1.8 * (airLow - airLower) * envelope * edges(t, PantographAirSeconds, 0.05);
     }),
-    // Sanding: the air blowing sand under the wheels, a soft high hiss (one second, looped).
-    sand: synthesise(context, 1, (t) => {
-      const n = sand.next();
-      sandLow += 0.3 * (n - sandLow);
-      return 0.8 * (n - sandLow) * (0.85 + 0.15 * Math.sin(TwoPi * 3 * t)) * edges(t, 1, 0.02);
-    }),
+    // Sanding: the air blowing sand under the wheels, a soft, steady high hiss (looped without
+    // a seam: its end blends into its start).
+    sand: seamless(
+      context,
+      synthesise(context, SandLoopSeconds + SandBlendSeconds, () => {
+        const n = sand.next();
+        sandLow += 0.3 * (n - sandLow);
+        return 0.8 * (n - sandLow);
+      }),
+      SandBlendSeconds,
+    ),
     // The chime before an announcement: two soft struck tones, high then low ("ding-dong").
     chime: synthesise(context, ChimeSeconds, (t) => {
       const note = (hz: number, start: number) => {
@@ -363,6 +403,17 @@ function generateBuffers(context: BaseAudioContext) {
       sandLow += 0.6 * (n - sandLow);
       const envelope = Math.min(t / 0.005, 1) * (0.35 + 0.65 * Math.exp(-t / 0.08)) * Math.min((0.9 - t) / 0.2, 1);
       return 0.8 * (n - sandLow) * envelope;
+    }),
+    // The doors opening: the warning tone over the rush of the door drive (3 s, as the doors).
+    doorOpen: synthesise(context, 3.2, (t) => {
+      doorLow += 0.05 * (door.next() - doorLow);
+      return (0.25 * harmonics(t, DoorOpenHz, [1, 0.4, 0.5, 0.3], 1) + 2.5 * doorLow) * edges(t, 3.2, 0.05);
+    }),
+    // The doors closing: fast beeping, and the door drive from a second in (as long as the doors).
+    doorClose: synthesise(context, DoorClosingSeconds, (t) => {
+      doorLow += 0.05 * (door.next() - doorLow);
+      const beeping = t % DoorBeepSeconds < DoorBeepOnSeconds ? 0.3 * harmonics(t, DoorCloseHz, [1, 0.6, 0.3, 0.2], 1) : 0;
+      return (beeping + (t > 1 ? 2.5 * doorLow : 0)) * edges(t, DoorClosingSeconds, 0.06);
     }),
     // The clunk: a dull knock, a low tone and a short click.
     clunk: synthesise(
@@ -486,11 +537,18 @@ class Beeper {
   }
 }
 
-/** The doors' sounds: the air of the plug doors, the closing warning and the lock. */
-const DoorAirVolume = 45;
-const DoorAirPitch = 1.5;
-const DoorWarningVolume = 40;
-const DoorWarningPitch = 1.35;
+/**
+ * The doors' sounds (recordings door_open and door_close): opening, the 1500 Hz warning tone
+ * over the door drive; closing, fast beeping at 1894 Hz (every 0.151 s) over the door drive, for
+ * as long as the doors take, ending with the lock (the recording has it; the generated sound
+ * gets a separate clunk).
+ */
+const DoorOpenVolume = 70;
+const DoorCloseVolume = 70;
+const DoorOpenHz = 1500;
+const DoorCloseHz = 1894.5;
+const DoorBeepSeconds = 0.151;
+const DoorBeepOnSeconds = 0.1;
 const DoorLockVolume = 35;
 const DoorLockPitch = 1.6;
 /** The announcement chime. */
@@ -501,6 +559,8 @@ const ChimeSeconds = 1.9;
 const ChimeVolume = 30;
 /** The sanders blowing. */
 const SandVolume = 18;
+const SandLoopSeconds = 3;
+const SandBlendSeconds = 0.3;
 
 /**
  * Cab and lineside sounds (after the C++ SoundEffects): the two-tone horn and its button, the
@@ -513,6 +573,10 @@ export class SoundEffects {
   private context: AudioContext | null = null;
   private buffers: Buffers | null = null;
   private loops: Record<'bell' | 'motor' | 'rumble' | 'sand', LoopingSound> | null = null;
+  private traction: TractionMotorSound | null = null;
+  private drive: RecordedDrive | null = null;
+  /** Where sounds from outside the cab go: muffled by its body. */
+  private outside: AudioNode | null = null;
   private beeper: Beeper | null = null;
   private turnouts: TurnoutPasses | null = null;
   private variation = 1;
@@ -522,6 +586,8 @@ export class SoundEffects {
 
   private lastCabAspect = CabAspect.White;
   private lastEmergency = false;
+  /** The closing recording ends with the doors locking: no separate clunk then. */
+  private doorCloseRecorded = false;
   private lastArcAge = Infinity;
   private lastSparkCount = 0;
   private lastPantographRaised = true;
@@ -542,6 +608,14 @@ export class SoundEffects {
     this.context = context;
     const buffers = generateBuffers(context);
     this.buffers = buffers;
+    const muffle = context.createBiquadFilter();
+    muffle.type = 'lowpass';
+    muffle.frequency.value = OutsideMuffleHz;
+    muffle.Q.value = 0.6;
+    muffle.connect(output(context));
+    this.outside = muffle;
+    this.traction = new TractionMotorSound(context, output(context));
+    this.drive = new RecordedDrive(context, output(context));
     this.loops = {
       bell: new LoopingSound(context, () => buffers.bell),
       motor: new LoopingSound(context, () => buffers.motor),
@@ -561,6 +635,8 @@ export class SoundEffects {
     this.remember(run);
     this.turnouts = null;
     this.loops?.bell.stop();
+    this.traction?.silence();
+    this.drive?.silence();
     this.beeper?.stop();
     for (const source of Object.values(this.oneShots)) source?.stop();
     this.oneShots = {};
@@ -594,9 +670,22 @@ export class SoundEffects {
     const protection = run.protectionStatus;
     const speed = train.speedKmh;
     const notch = protection.emergencyBrake ? 0 : run.driverControls.tractionNotch;
-    loops.motor.set(speed > 0.5 || notch > 0, notch > 0 ? MotorVolumePerNotch * notch : MotorIdleVolume, MotorPitchAtStandstill + MotorPitchPerKmh * speed);
+    // Effort: power (an electric train only with the pantograph on the wire), or the electric
+    // brake in the service brake notches (the emergency brake is the friction and track brakes).
+    const brake = run.driverControls.brakeNotch;
+    const power = brake > 0 || (train.electric && !train.pantographOnWire) ? 0 : notch / MaxTractionNotch;
+    const braking = brake > 0 && brake < EmergencyBrakeNotch ? brake / (EmergencyBrakeNotch - 1) : 0;
+    const recorded = this.drive?.ready ?? false;
+    if (recorded) this.drive?.update(speed, power, braking, RecordedDriveVolume);
+    if (train.electric) {
+      this.traction?.update(speed, power - braking, recorded ? 0 : TractionVolume);
+      loops.motor.set(false, 0);
+    } else {
+      this.traction?.update(speed, 0, TractionVolume);
+      loops.motor.set(speed > 0.5 || notch > 0, notch > 0 ? MotorVolumePerNotch * notch : MotorIdleVolume, MotorPitchAtStandstill + MotorPitchPerKmh * speed);
+    }
     const pace = Math.min(speed / RumbleLineSpeedKmh, 1.2);
-    loops.rumble.set(speed > 0.5, RumbleVolumeAtLineSpeed * pace, RumblePitchAtStandstill + RumblePitchPerKmh * speed);
+    loops.rumble.set(speed > 0.5 && !recorded, RumbleVolumeAtLineSpeed * pace, RumblePitchAtStandstill + RumblePitchPerKmh * speed);
     this.beeper?.hold(protection.vigilanceAlarm, BeepVolume);
     loops.sand.set(run.sanding, SandVolume);
 
@@ -615,13 +704,14 @@ export class SoundEffects {
     // One-shots on changes: the beep when the cab signal changes (unless the alarm already
     // beeps), the emergency brake applied, an arc.
     if (protection.cabAspect !== this.lastCabAspect && !protection.vigilanceAlarm) this.beeper?.once(BeepSeconds, BeepVolume);
-    if (protection.emergencyBrake && !this.lastEmergency) this.play('hiss', HissVolume);
-    if (run.secondsSinceArc < this.lastArcAge) this.play('arc', ArcVolume);
+    const emergency = protection.emergencyBrake || run.driverControls.brakeNotch >= EmergencyBrakeNotch;
+    if (emergency && !this.lastEmergency) this.play('hiss', HissVolume);
+    if (run.secondsSinceArc < this.lastArcAge) this.play('arc', ArcVolume, 1, this.outside);
     // Pantograph sparks, each snap at a slightly different pitch.
     if (run.sparkCount !== this.lastSparkCount) {
       this.sparkVariation = (Math.imul(this.sparkVariation, 1103515245) + 12345) >>> 0;
       const wobble = ((this.sparkVariation >>> 16) % 1000) / 1000 - 0.5;
-      this.play('spark', SparkVolume, 1 + SparkPitchSpread * wobble);
+      this.play('spark', SparkVolume, 1 + SparkPitchSpread * wobble, this.outside);
     }
     // The pantograph moving: air when it is told to go up or down, a clunk at either end.
     if (train.electric && train.pantographRaised !== this.lastPantographRaised)
@@ -631,9 +721,16 @@ export class SoundEffects {
     // The doors: air as they open, the warning tone as they start to close, a thud as they lock.
     const doors = run.doors.state;
     if (doors !== this.lastDoors) {
-      if (doors === DoorState.Opening) this.play('pantographAir', DoorAirVolume, DoorAirPitch);
-      if (doors === DoorState.Closing) this.play('alert', DoorWarningVolume, DoorWarningPitch);
-      if (doors === DoorState.Closed) this.play('clunk', DoorLockVolume, DoorLockPitch);
+      // Reopening cuts the closing short, and closing the opening.
+      if (doors === DoorState.Opening) {
+        this.oneShots.doorClose?.stop();
+        this.play('doorOpen', DoorOpenVolume);
+      }
+      if (doors === DoorState.Closing) {
+        this.oneShots.doorOpen?.stop();
+        this.play('doorClose', DoorCloseVolume);
+      }
+      if (doors === DoorState.Closed && !this.doorCloseRecorded) this.play('clunk', DoorLockVolume, DoorLockPitch);
     }
     // The chime before the train's announcement to the passengers.
     if (run.passengerInfo.count !== this.lastAnnouncements) this.play('chime', ChimeVolume);
@@ -648,7 +745,7 @@ export class SoundEffects {
   private remember(run: RailwaySimulation): void {
     const protection = run.protectionStatus;
     this.lastCabAspect = protection.cabAspect;
-    this.lastEmergency = protection.emergencyBrake;
+    this.lastEmergency = protection.emergencyBrake || run.driverControls.brakeNotch >= EmergencyBrakeNotch;
     this.lastArcAge = run.secondsSinceArc;
     this.lastSparkCount = run.sparkCount;
     this.lastPantographRaised = run.playerTrain.pantographRaised;
@@ -658,7 +755,7 @@ export class SoundEffects {
   }
 
   /** Plays a sound once; playing it again restarts it, as an SFML sound does. */
-  private play(name: BufferName, volume: number, pitch = 1): void {
+  private play(name: BufferName, volume: number, pitch = 1, through: AudioNode | null = null): void {
     const context = this.context;
     if (!context || !this.buffers) return;
     this.oneShots[name]?.stop();
@@ -667,7 +764,7 @@ export class SoundEffects {
     source.playbackRate.value = pitch;
     const gain = context.createGain();
     gain.gain.value = volume / 100;
-    source.connect(gain).connect(output(context));
+    source.connect(gain).connect(through ?? output(context));
     source.onended = () => {
       gain.disconnect();
       if (this.oneShots[name] === source) delete this.oneShots[name];
@@ -686,7 +783,7 @@ export class SoundEffects {
   private clack(volume: number): void {
     if (!this.buffers) return;
     const pick = Math.floor(this.random() * ClackSlots);
-    this.overlapping(this.buffers.clacks, volume, 1 + ClackPitchSpread * (this.random() - 0.5), pick * ClackSlotSeconds, ClackSeconds);
+    this.overlapping(this.buffers.clacks, volume, 1 + ClackPitchSpread * (this.random() - 0.5), pick * ClackSlotSeconds, ClackSeconds, this.outside);
   }
 
   /** The flanges scraping: the whole recording once, unless the last scrape still sounds. */
@@ -694,11 +791,11 @@ export class SoundEffects {
     const context = this.context;
     if (!context || !this.buffers || context.currentTime < this.scrapeQuietAt) return;
     this.scrapeQuietAt = context.currentTime + ScrapeGapSeconds;
-    this.overlapping(this.buffers.scrape, volume, 1 + ScrapePitchSpread * (this.random() - 0.5));
+    this.overlapping(this.buffers.scrape, volume, 1 + ScrapePitchSpread * (this.random() - 0.5), 0, undefined, this.outside);
   }
 
   /** Plays (part of) a buffer through its own gain, over whatever else is sounding. */
-  private overlapping(buffer: AudioBuffer, volume: number, pitch: number, offset = 0, seconds?: number): void {
+  private overlapping(buffer: AudioBuffer, volume: number, pitch: number, offset = 0, seconds?: number, through: AudioNode | null = null): void {
     const context = this.context;
     if (!context || volume < 0.5) return;
     const source = context.createBufferSource();
@@ -706,7 +803,7 @@ export class SoundEffects {
     source.playbackRate.value = pitch;
     const gain = context.createGain();
     gain.gain.value = volume / 100;
-    source.connect(gain).connect(output(context));
+    source.connect(gain).connect(through ?? output(context));
     source.onended = () => gain.disconnect();
     source.start(0, offset, seconds);
   }
@@ -728,6 +825,12 @@ export class SoundEffects {
         if (this.beeper) this.beeper.sample = { buffer, ...BeepRecording };
       }
       if (name === 'turnout_clacks') this.buffers.clacks = buffer;
+      if (name === 'door_open') this.buffers.doorOpen = buffer;
+      if (name === 'door_close') {
+        this.buffers.doorClose = buffer;
+        this.doorCloseRecorded = true;
+      }
+      if (name === 'flirt_power' || name === 'flirt_brake' || name === 'flirt_running') this.drive?.load(name, buffer);
       if (name === 'turnout_scrape') this.buffers.scrape = buffer;
       if (name === 'crossing_bell') {
         this.buffers.bell = buffer;
