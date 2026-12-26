@@ -9,6 +9,7 @@ import {
   MaxStepSeconds,
   MovingSpeedKmh,
   NeedlessEmergencyKmh,
+  PlatformOverhangMeters,
   RestrictionChance,
   RestrictionSpeedsKmh,
   RunFinishHoldSeconds,
@@ -33,7 +34,7 @@ import { PassengerInfo } from './passenger-info';
 import { drawLeafPatches, LeafGripShare, LeafPatch, leafShare } from './rail-leaves';
 import { Random } from './random';
 import { SignalAspect, SignalType } from './signal';
-import { Eastbound, NoId, SegmentId, SignKind, Track, TrackPath, TrackSign, Westbound } from './track';
+import { Eastbound, isDivergingRoute, NoId, SegmentId, SignKind, Track, TrackPath, TrackSign, Westbound } from './track';
 import { clockText, delayText, StopEvent, Timetable } from './timetable';
 import { TrafficDriver } from './traffic-driver';
 import { Train } from './train';
@@ -66,8 +67,6 @@ export function scenarioName(scenario: Scenario): string {
 /** The middle of an island platform from track 1, of a side platform from its track. */
 const StationPlatformMiddleMeters = 4.5;
 const HaltPlatformMiddleMeters = 4;
-/** The train may stand this far past either end of a platform and still open its doors. */
-const PlatformOverhangMeters = 2;
 
 /** Picks the start scenario from the seed. */
 export const RandomScenario = -1;
@@ -312,12 +311,12 @@ export class RailwaySimulation {
 
   /** First signal ahead of the player's front on its way, or null before a closed end. */
   get nextSignalForPlayer(): SignalState | null {
-    return this.signalling.states[this.nextSignalIndexFor(this.playerPathValue, this.playerTrain)] ?? null;
+    return this.signalling.states[nextSignalIndex(this, this.playerPathValue, this.playerTrain)] ?? null;
   }
 
   /** Route set from the station signal ahead of the player, or NoId. */
   get playerRoute(): number {
-    const signal = this.nextSignalIndexFor(this.playerPathValue, this.playerTrain);
+    const signal = nextSignalIndex(this, this.playerPathValue, this.playerTrain);
     return signal < this.track.signals.length ? this.interlocking.activeRouteFrom(signal) : NoId;
   }
 
@@ -349,7 +348,6 @@ export class RailwaySimulation {
     this.levelCrossing.blockFor(seconds);
   }
 
-  /** The headlights on full beam (dipped otherwise; full beam dazzles at stations and crossings). */
   /** The announcement to the passengers being made now, if any. */
   get announcement(): string | null {
     return this.passengerInfo.text(this.timeSeconds);
@@ -375,6 +373,7 @@ export class RailwaySimulation {
     return this.playerTrain.sandLeft;
   }
 
+  /** The headlights on full beam (dipped otherwise; full beam dazzles at stations and crossings). */
   get highBeam(): boolean {
     return this.highBeamValue;
   }
@@ -453,7 +452,7 @@ export class RailwaySimulation {
    * standing at a red signal that has a call-on lamp.
    */
   requestCallOn(): boolean {
-    const index = this.nextSignalIndexFor(this.playerPathValue, this.playerTrain);
+    const index = nextSignalIndex(this, this.playerPathValue, this.playerTrain);
     const next = this.signalling.states[index] as SignalState | undefined;
     if (!next || distanceAhead(this.playerTrain, next.signal.positionMeters) > CallOnRequestDistanceMeters)
       this.say('Kutsesignaal: pole foori ees.');
@@ -509,7 +508,7 @@ export class RailwaySimulation {
       this.say('Dispetšer on automaatne - vajuta M, et marsruute ise seada.');
       return false;
     }
-    const signalIndex = this.nextSignalIndexFor(this.playerPathValue, this.playerTrain);
+    const signalIndex = nextSignalIndex(this, this.playerPathValue, this.playerTrain);
     const ahead = this.track.signals[signalIndex];
     if (!ahead || ahead.type === SignalType.Block) {
       this.say('Marsruut: ees pole jaamafoori.');
@@ -547,6 +546,7 @@ export class RailwaySimulation {
   placePlayerAt(x: number): void {
     const train = this.playerTrain;
     const front = Math.min(Math.max(x, train.lengthMeters), this.track.lengthMeters - 1);
+    this.interlocking.reset(Eastbound);
     this.turnouts.fill(false);
     const path: SegmentId[] = [];
     this.track.walk(this.track.segmentNamed('pea'), 0, this.turnouts, (piece) => {
@@ -579,6 +579,7 @@ export class RailwaySimulation {
 
     this.dispatch(delta);
     this.updateLevelCrossing(delta);
+    const trafficBefore = this.traffic.active ? this.trafficEndFacingPlayer() : null;
     this.traffic.update(delta, {
       stopPoints: this.levelCrossing.stopPoints(),
       restrictions: this.speedRestrictions,
@@ -591,17 +592,7 @@ export class RailwaySimulation {
     const d = direction;
     const applied = this.protection.supervise(train, this.playerPathValue, this.turnouts, this.signalling, this.track, controls);
     if (train.electric && inNeutralSection(train.pantographPositionMeters)) applied.tractionNotch = 0; // no power in the dead section
-    // The doors: traction only with all of them closed and locked.
-    this.doors.update(delta);
-    this.passengers.update(delta, this.doors.open);
-    if (!this.doors.closed) {
-      if (applied.tractionNotch > 0 && !this.tractionAgainstDoors) {
-        this.tractionAgainstDoors = true;
-        if (!this.runFinishedValue) ++this.record.tractionWithDoorsOpen;
-        this.say('Uksed on lahti: veojõud blokeeritud!');
-      }
-      applied.tractionNotch = 0;
-    } else this.tractionAgainstDoors = false;
+    this.updateDoors(delta, applied);
     // On leaves only the axles standing on them lose grip: the train's share on the patch counts.
     const leaves = leafShare(this.leafPatchesValue, train.frontPositionMeters, train.rearPositionMeters);
     train.setAdhesionLimit(adhesionLimit(this.weatherValue, train.frontPositionMeters) * (1 - leaves * (1 - LeafGripShare)));
@@ -619,29 +610,11 @@ export class RailwaySimulation {
       }
     }
 
-    // Collision with the traffic train on the same track, from either side: both stop.
-    if (this.traffic.active) {
-      const traffic = this.trafficTrain;
-      // The end of the traffic train facing the player.
-      const trafficNear =
-        (traffic.frontPositionMeters - traffic.rearPositionMeters) * d > 0 ? traffic.rearPositionMeters : traffic.frontPositionMeters;
-      const trafficSegment = this.track.segmentAt(this.traffic.path, trafficNear);
-      const reach = [...this.playerPathValue];
-      advancePath(this, reach, nextPosition, train.rearPositionMeters, direction);
-      const sameTrack = reach.includes(trafficSegment);
-      if (!sameTrack || (trafficNear - oldPosition) * d > CollisionResetDistanceMeters) this.collidedValue = false;
-      if (sameTrack && (nextPosition - trafficNear) * d > 0 && (oldPosition - trafficNear) * d <= ChainageToleranceMeters) {
-        nextPosition = trafficNear;
-        if (train.speedKmh > MovingSpeedKmh) {
-          this.collidedValue = true;
-          this.say('KOKKUPÕRGE EESOLEVA RONGIGA!');
-        }
-        train.stop();
-        traffic.stop();
-        this.protection.forceEmergencyBrake();
-        crashed = true;
-      }
-    } else this.collidedValue = false;
+    const contact = this.collideWithTraffic(trafficBefore, oldPosition, nextPosition);
+    if (contact !== null) {
+      nextPosition = contact;
+      crashed = true;
+    }
 
     // Level crossing: passing its red barrier signal is a SPAD; reaching the road while a vehicle
     // stands on it is a collision.
@@ -677,6 +650,62 @@ export class RailwaySimulation {
     this.recordDriving(statusBefore, crashed, delta, Math.abs(nextPosition - oldPosition));
   }
 
+  /** The doors and the passengers; traction only with all the doors closed and locked. */
+  private updateDoors(delta: number, applied: TrainControls): void {
+    this.doors.update(delta);
+    this.passengers.update(delta, this.doors.open);
+    if (this.doors.closed) {
+      this.tractionAgainstDoors = false;
+      return;
+    }
+    if (applied.tractionNotch > 0 && !this.tractionAgainstDoors) {
+      this.tractionAgainstDoors = true;
+      if (!this.runFinishedValue) ++this.record.tractionWithDoorsOpen;
+      this.say('Uksed on lahti: veojõud blokeeritud!');
+    }
+    applied.tractionNotch = 0;
+  }
+
+  /** The end of the traffic train that the player's train would run into. */
+  private trafficEndFacingPlayer(): number {
+    const traffic = this.trafficTrain;
+    return traffic.direction === this.playerTrain.direction ? traffic.rearPositionMeters : traffic.frontPositionMeters;
+  }
+
+  /**
+   * A collision with the traffic train on the same track, whichever of them moved: both stop
+   * where they met. `endBefore` is where the facing end of the traffic train was before this
+   * frame (null: it was not on the line). Returns the player's front then, or null for none.
+   */
+  private collideWithTraffic(endBefore: number | null, oldPosition: number, nextPosition: number): number | null {
+    if (!this.traffic.active) {
+      this.collidedValue = false;
+      return null;
+    }
+    const { playerTrain: train, trafficTrain: traffic } = this;
+    const d = train.direction;
+    const end = this.trafficEndFacingPlayer();
+    const reach = [...this.playerPathValue];
+    advancePath(this, reach, nextPosition, train.rearPositionMeters, d);
+    const sameTrack = reach.includes(this.track.segmentAt(this.traffic.path, end));
+    if (!sameTrack || (end - oldPosition) * d > CollisionResetDistanceMeters) this.collidedValue = false;
+    const wasAhead = ((endBefore ?? end) - oldPosition) * d >= -ChainageToleranceMeters;
+    if (!sameTrack || !wasAhead || (nextPosition - end) * d <= 0) return null;
+
+    // Neither train is pushed back: the traffic train stops short of a player it ran into.
+    const contact = (end - oldPosition) * d > 0 ? end : oldPosition;
+    traffic.setPositionMeters(traffic.frontPositionMeters + contact - end);
+    const closingKmh = train.speedKmh - traffic.speedKmh * traffic.direction * d;
+    if (Math.max(train.speedKmh, closingKmh) > MovingSpeedKmh) {
+      this.collidedValue = true;
+      this.say('KOKKUPÕRGE EESOLEVA RONGIGA!');
+    }
+    train.stop();
+    traffic.stop();
+    this.protection.forceEmergencyBrake();
+    return contact;
+  }
+
   /** Counts the mistakes that showed this frame (state before the frame given) and ends the run. */
   private recordDriving(before: ProtectionStatus, crashed: boolean, delta: number, movedMeters: number): void {
     if (this.runFinishedValue) return;
@@ -707,19 +736,31 @@ export class RailwaySimulation {
     record.seconds += delta;
     record.distanceMeters += movedMeters;
 
-    // The timetable: arrivals, departures and stops run through.
+    this.followTimetable();
+    this.checkRunFinished(delta);
+  }
+
+  /** The timetable: arrivals, departures and stops run through. */
+  private followTimetable(): void {
+    const train = this.playerTrain;
     const timetable = this.timetableValue;
     const stopIndex = timetable.currentStop;
     const stop = timetable.stops[stopIndex];
-    const event = timetable.update(this.timeSeconds, train.frontPositionMeters, train.speedKmh);
-    if (event === StopEvent.Departed || event === StopEvent.DepartedEarly) {
-      this.leaveStop();
-      this.passengerInfo.departed(stopIndex, this.timeSeconds);
-    }
+    const alongside = train.speedKmh < MovingSpeedKmh && this.platformSide() !== 0;
+    const event = timetable.update(this.timeSeconds, train.frontPositionMeters, train.speedKmh, alongside);
     switch (event) {
-      case StopEvent.DepartedEarly:
-        this.say(`Väljumine enne graafikut (${clockText(stop.departureSeconds ?? 0, false, this.startClockValue)})!`);
+      case StopEvent.Departed:
+      case StopEvent.DepartedEarly: {
+        const mistake = this.leaveStop();
+        this.passengerInfo.departed(stopIndex, this.timeSeconds);
+        const early =
+          event === StopEvent.DepartedEarly
+            ? `Väljumine enne graafikut (${clockText(stop.departureSeconds ?? 0, false, this.startClockValue)})!`
+            : null;
+        const text = [early, mistake].filter((line) => line !== null).join('\n');
+        if (text) this.say(text, mistake ? WarningMessageSeconds : StatusMessageSeconds);
         break;
+      }
       case StopEvent.Missed:
         this.say(`Peatus ${stop.name} vahele jäetud!`, WarningMessageSeconds);
         break;
@@ -731,46 +772,51 @@ export class RailwaySimulation {
             `${stop.name}: väljumine ${clockText(stop.departureSeconds, false, this.startClockValue)}, hilinemine ${delayText(timetable.delaySeconds(this.timeSeconds))}`,
           );
         break;
-      default:
+      case StopEvent.None:
         break;
     }
-    record.earlyDepartures = timetable.earlyDepartures;
-    record.missedStops = timetable.missedStops;
-
-    // The end of the run: standing at the destination platform after a real journey.
-    const east = train.direction === Eastbound;
-    const front = train.frontPositionMeters;
-    const stopBoard = east ? layout.TerminusFirstCarStopMeters : layout.WestFirstCarStopMeters;
-    const platformFrom = east ? layout.TerminusPlatformStartMeters : layout.PlatformStartMeters;
-    const platformTo = east ? layout.TerminusPlatformEndMeters : layout.PlatformEndMeters;
-    const atDestination =
-      front >= platformFrom &&
-      front <= platformTo &&
-      train.speedKmh < MovingSpeedKmh &&
-      record.distanceMeters >= RunMinimumMeters &&
-      this.passengers.stopIndex === timetable.stops.length - 1 &&
-      this.passengers.exchangeDone;
-    this.standingAtDestinationSeconds = atDestination ? this.standingAtDestinationSeconds + delta : 0;
-    if (this.standingAtDestinationSeconds >= RunFinishHoldSeconds) {
-      this.runFinishedValue = true;
-      record.stopErrorMeters = (front - stopBoard) * train.direction;
-      record.arrivalDelaySeconds = timetable.destinationDelaySeconds;
-      this.say('Sõit lõppenud. Uus sõit: N.', WarningMessageSeconds);
-    }
+    this.record.earlyDepartures = timetable.earlyDepartures;
+    this.record.missedStops = timetable.missedStops;
   }
 
-  /** The train has left a stop: were the doors opened, did everyone get on? */
-  private leaveStop(): void {
+  /**
+   * The end of the run: standing at the destination after a real journey with everyone off the
+   * train, or standing beyond its platform (between it and the buffer stop), the stop missed.
+   */
+  private checkRunFinished(delta: number): void {
+    const record = this.record;
+    const train = this.playerTrain;
+    const timetable = this.timetableValue;
+    const destination = timetable.stops[timetable.stops.length - 1];
+    // The end of the train towards the destination, whichever cab the driver is in now.
+    const east = timetable.direction === Eastbound;
+    const ends = [train.frontPositionMeters, train.rearPositionMeters];
+    const leading = east ? Math.max(...ends) : Math.min(...ends);
+    const atPlatform =
+      leading >= destination.platformFromMeters - PlatformOverhangMeters && leading <= destination.platformToMeters + PlatformOverhangMeters;
+    const served = atPlatform && this.passengers.stopIndex === timetable.stops.length - 1 && this.passengers.exchangeDone;
+    const finished = train.speedKmh < MovingSpeedKmh && record.distanceMeters >= RunMinimumMeters && (served || destination.missed);
+    this.standingAtDestinationSeconds = finished ? this.standingAtDestinationSeconds + delta : 0;
+    if (this.standingAtDestinationSeconds < RunFinishHoldSeconds) return;
+    this.runFinishedValue = true;
+    record.stopErrorMeters = (leading - destination.stopBoardMeters) * timetable.direction;
+    record.arrivalDelaySeconds = timetable.destinationDelaySeconds;
+    this.say('Sõit lõppenud. Uus sõit: N.', WarningMessageSeconds);
+  }
+
+  /** The train has left a stop: were the doors opened, did everyone get on? What went wrong, if anything. */
+  private leaveStop(): string | null {
     const served = this.passengers.served;
     const left = this.passengers.depart();
-    if (this.runFinishedValue) return;
     if (!served) {
       ++this.record.doorsNotOpened;
-      this.say('Uksed jäid avamata: reisijad ei saanud peale ega maha!', WarningMessageSeconds);
-    } else if (left > 0) {
-      ++this.record.passengersLeftBehind;
-      this.say(`Perroonile jäi ${left} reisijat!`, WarningMessageSeconds);
+      return 'Uksed jäid avamata: reisijad ei saanud peale ega maha!';
     }
+    if (left > 0) {
+      ++this.record.passengersLeftBehind;
+      return `Perroonile jäi ${left} reisijat!`;
+    }
+    return null;
   }
 
   // --- Setup ---------------------------------------------------------------------------------
@@ -835,14 +881,10 @@ export class RailwaySimulation {
     this.protection.setStopPoints(crossing.stopPoints());
   }
 
-  private nextSignalIndexFor(path: TrackPath, train: Train): number {
-    return nextSignalIndex(this, path, train);
-  }
-
   /** The traffic train's driver asks for its routes first, then the player's are set. */
   private dispatch(delta: number): void {
     this.traffic.requestRoutes(delta, this.dispatcher);
-    this.dispatcher.updatePlayer(delta, this.nextSignalIndexFor(this.playerPathValue, this.playerTrain));
+    this.dispatcher.updatePlayer(delta, nextSignalIndex(this, this.playerPathValue, this.playerTrain));
   }
 
   /** Track circuits from both trains, then the interlocking, then the signals. */
@@ -860,7 +902,7 @@ export class RailwaySimulation {
       const route = this.interlocking.clearedRouteFrom(i);
       if (route === NoId) return { cleared: false, diverging: false, reducedSpeedEndX: 0 };
       const reducedSpeedEndX = this.track.routes[route].reducedSpeedEndX;
-      return { cleared: true, diverging: reducedSpeedEndX > 0, reducedSpeedEndX };
+      return { cleared: true, diverging: isDivergingRoute(this.track.routes[route]), reducedSpeedEndX };
     });
     this.signalling.update(this.sectionOccupancy, this.turnouts, clearance);
     this.signalling.setLineDirection(this.interlocking.lineDirection);

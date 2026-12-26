@@ -123,11 +123,6 @@ export class LevelCrossing {
     return this.obstacleSeconds > 0;
   }
 
-  /** A train is approaching or on the crossing. */
-  get demanded(): boolean {
-    return this.demandedValue;
-  }
-
   /** Barrier signal for trains in `direction`. */
   barrierSignalX(direction: Direction): number {
     return this.x - direction * this.barrierSignalDistance;

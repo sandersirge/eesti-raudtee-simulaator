@@ -126,7 +126,9 @@ export class Interlocking {
         const other = routes[active.route];
         if (other.entersLine && this.track.signals[other.fromSignal].direction !== direction) return RouteRequest.LineBusy;
       }
-      for (const section of this.track.lineSections) if (sectionOccupied[section]) return RouteRequest.LineBusy;
+      // A train just out of the station's throat is on its way to the line, or not yet off it.
+      const { lineSections, lineApproachSections } = this.track;
+      if ([...lineApproachSections, ...lineSections].some((section) => sectionOccupied[section])) return RouteRequest.LineBusy;
     }
     if (wanted.entersLine) this.lineDirectionValue = direction;
 
@@ -141,6 +143,12 @@ export class Interlocking {
     if (index < 0 || this.active[index].entered) return false;
     this.active.splice(index, 1);
     return true;
+  }
+
+  /** Drops every route, with the line set for `direction` (the trains have been put elsewhere). */
+  reset(direction: Direction): void {
+    this.active = [];
+    this.lineDirectionValue = direction;
   }
 
   /** Follows trains through set routes; releases routes they have passed. */

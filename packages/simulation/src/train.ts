@@ -168,10 +168,6 @@ export class Train {
   get direction(): Direction {
     return this.directionValue;
   }
-  /** Front position after moving `distance` metres ahead. */
-  positionAhead(distance: number): number {
-    return this.frontPosition + this.directionValue * distance;
-  }
   get speedKmh(): number {
     return this.speedKmhValue;
   }

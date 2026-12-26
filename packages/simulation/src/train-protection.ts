@@ -260,7 +260,7 @@ export class TrainProtection {
     // At a stop target the ALS cuts the traction power, so the train cannot creep past it below
     // the intervention margin.
     if (permitted < C.TractionCutoffKmh) return { ...driver, tractionNotch: 0 };
-    return driver;
+    return { ...driver };
   }
 
   /**

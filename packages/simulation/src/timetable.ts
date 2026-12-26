@@ -1,4 +1,4 @@
-import { EarlyDepartureToleranceSeconds, MovingSpeedKmh, StartClockSeconds } from './constants';
+import { EarlyDepartureToleranceSeconds, MovingSpeedKmh, PlatformOverhangMeters, StartClockSeconds } from './constants';
 import * as layout from './layout';
 import { Direction, Eastbound, Track } from './track';
 
@@ -51,7 +51,7 @@ export class Timetable {
 
   constructor(
     track: Track,
-    private readonly direction: Direction,
+    readonly direction: Direction,
   ) {
     const stop = (name: string, halt: boolean, from: number, to: number): TimetableStop => ({
       name,
@@ -81,7 +81,11 @@ export class Timetable {
     if (this.stops.length > 0) this.stops[0].actualArrivalSeconds = 0;
   }
 
-  update(timeSeconds: number, frontMeters: number, speedKmh: number): StopEvent {
+  /**
+   * `alongside`: the whole train stands at the platform. With only its front there the doors stay
+   * shut, so it has not arrived yet and may still draw up.
+   */
+  update(timeSeconds: number, frontMeters: number, speedKmh: number, alongside = true): StopEvent {
     if (this.current >= this.stops.length) return StopEvent.None;
     const stop = this.stops[this.current];
     const standing = speedKmh < MovingSpeedKmh;
@@ -97,15 +101,16 @@ export class Timetable {
       }
       return StopEvent.Departed;
     }
-    const platformEnd = this.direction === Eastbound ? stop.platformToMeters : stop.platformFromMeters;
-    if (standing && frontMeters >= stop.platformFromMeters && frontMeters <= stop.platformToMeters) {
+    const from = stop.platformFromMeters - PlatformOverhangMeters;
+    const to = stop.platformToMeters + PlatformOverhangMeters;
+    if (standing && alongside && frontMeters >= from && frontMeters <= to) {
       stop.actualArrivalSeconds = timeSeconds;
       if (stop.arrivalSeconds !== null) this.lastDelaySeconds = timeSeconds - stop.arrivalSeconds;
       this.atStopValue = true;
       if (stop.departureSeconds === null) ++this.current; // the destination: nothing more to keep
       return StopEvent.Arrived;
     }
-    if ((frontMeters - platformEnd) * this.direction > 0) {
+    if (this.direction === Eastbound ? frontMeters > to : frontMeters < from) {
       stop.missed = true;
       ++this.missedStopsValue;
       ++this.current;

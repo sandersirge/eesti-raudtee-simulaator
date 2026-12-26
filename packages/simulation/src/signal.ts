@@ -36,23 +36,6 @@ export function signalTypeName(type: SignalType): string {
   }
 }
 
-export function signalAspectName(aspect: SignalAspect): string {
-  switch (aspect) {
-    case SignalAspect.Red:
-      return 'PUNANE - möödasõit keelatud';
-    case SignalAspect.Yellow:
-      return 'KOLLANE - valmisolekuga peatumiseks, järgmine foor suletud';
-    case SignalAspect.Green:
-      return 'ROHELINE - piirkiirusega, järgmine foor avatud';
-    case SignalAspect.YellowFlashing:
-      return 'KOLLANE VILKUV - piirkiirusega, järgmine foor lubab vähendatud kiirust';
-    case SignalAspect.TwoYellows:
-      return 'KAKS KOLLAST - vähendatud kiirusega kõrvalteele, järgmine foor suletud';
-    case SignalAspect.TwoYellowsUpperFlashing:
-      return 'KAKS KOLLAST, ülemine vilkuv - vähendatud kiirusega kõrvalteele, järgmine foor avatud';
-  }
-}
-
 /** Short colour word(s) for displays, e.g. "KAKS KOLLAST". */
 export function signalAspectShortName(aspect: SignalAspect): string {
   switch (aspect) {

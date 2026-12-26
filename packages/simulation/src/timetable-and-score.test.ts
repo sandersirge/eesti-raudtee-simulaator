@@ -49,7 +49,7 @@ describe('timetable', () => {
     expect(timetable.delaySeconds(200)).toBeCloseTo(30, 2);
     // Running through the halt is a missed stop; the arrival at the destination is noted.
     expect(timetable.update(300, 6700, 80)).toBe(StopEvent.None);
-    expect(timetable.update(310, layout.HaltPlatformEndMeters + 1, 80)).toBe(StopEvent.Missed);
+    expect(timetable.update(310, layout.HaltPlatformEndMeters + 3, 80)).toBe(StopEvent.Missed);
     expect(timetable.missedStops).toBe(1);
     expect(timetable.update(500, 10310, 0)).toBe(StopEvent.Arrived);
     expect(timetable.destinationDelaySeconds).toBeCloseTo(-100, 2);

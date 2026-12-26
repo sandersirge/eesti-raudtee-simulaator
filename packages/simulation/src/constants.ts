@@ -163,6 +163,8 @@ export const EarlyDepartureToleranceSeconds = 5;
 export const ExcellentScore = 90;
 export const GoodScore = 75;
 export const FairScore = 50;
+/** A train may stand this far beyond a platform's end and still be alongside it. */
+export const PlatformOverhangMeters = 2;
 /** The run ends when the train has come this far and stands at the destination for a moment. */
 export const RunMinimumMeters = 1000;
 export const RunFinishHoldSeconds = 2;

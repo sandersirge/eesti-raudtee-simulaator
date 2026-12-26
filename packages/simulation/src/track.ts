@@ -271,6 +271,8 @@ export class Track {
   readonly signs: TrackSign[];
   /** Sections of the open line between the stations (single track, both directions). */
   readonly lineSections: number[] = [];
+  /** The section between the western throat and the open line: a train there may be on its way out. */
+  readonly lineApproachSections: number[] = [];
 
   constructor() {
     // Segments: the western stub, Näidisjaam tracks 1 and 2, the eastern throat, the line to
@@ -353,7 +355,7 @@ export class Track {
     for (let i = 0; i + 1 < cuts.length; ++i) {
       this.sections.push({ name: `L${i + 1}`, ranges: [{ segment: 4, fromX: cuts[i], toX: cuts[i + 1] }] });
       // Beyond the westbound entry signal: the open line between the stations.
-      if (i > 0) this.lineSections.push(this.sections.length - 1);
+      (i > 0 ? this.lineSections : this.lineApproachSections).push(this.sections.length - 1);
     }
     this.sections.push({ name: 'H1', ranges: [{ segment: 5, fromX: L.Turnout3Meters, toX: L.WestEntrySignalsMeters }] });
     this.sections.push({ name: 'H2', ranges: [{ segment: 5, fromX: L.WestEntrySignalsMeters, toX: L.BranchEndMeters }] });
