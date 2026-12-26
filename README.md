@@ -2,6 +2,8 @@
 
 Eesti raudtee simulaatori veebiversioon: Angular, TypeScript ja three.js. See on C++ / SFML simulaatori (`CLionProjects/EestiRaudteeSimulaator`) port. Simulatsiooni loogika tõstetakse üle osade kaupa koos testidega.
 
+**Mängi brauseris: https://sandersirge.github.io/eesti-raudtee-simulaator/** (vaja on klaviatuuri).
+
 ## Ülesehitus
 
 ```
@@ -19,7 +21,7 @@ packages/
   - `simulation/SimulationService` hoiab kange, käitab `RailwaySimulation`it ja annab oleku signaalidena paneelidele.
   - `rendering/SceneRenderer` joonistab maailma three.js-iga. Stseen koosneb sõltumatutest kihtidest (`SceneLayer`): atmosfäär, maastik, rada, foorid, märgid, ülesõit, perroonid, rongid, esituled, vooluvõtturi kuma ja sademed. Iga kiht ehitatakse korra ja liigub siis sõidu kirjutuskaitstud vaate (`SceneView`) järgi, simulatsiooni sisemust nägemata. Kaadrisageduse nimel on kogu võrku katvad mudelid (rööpad, ballast, maapind, liiprid, kinnitused, mastid) jaotatud lõikudeks, mida joonistatakse ainult vaateväljas ja kaamerale piisavalt lähedal (`ChunkedInstances`), kõigi fooride läätsed on üks instantsitud mudel ja maastiku tipud on indekseeritud. `rendering/flirt/` on Stadler FLIRTi mudel (mõõdud, vagun, nina, haakeseadis), `rendering/cab-interior` juhipult ja `rendering/landscape/` maastik (mets, talud, paigutus, tükid).
   - `game/` on mänguekraan: `Game` paneb paneelid kokku, `GameLoop` käitab kaadreid, `key-bindings` on klahvide tabel ja `debug-options` loeb aadressi silumisvalikud.
-  - `audio/SoundEffects` teeb helid Web Audio API-ga.
+  - `audio/SoundEffects` teeb sõidu järgi helid Web Audio API-ga: `generated-sounds` on koodis tehtud helid, `recordings` neid asendavad salvestused, `voices` vile, piiks ja korduvad helid ning `recorded-drive` FLIRTi veoajam kiiruse järgi.
   - `hud/` on paneelide komponendid.
 - Taustaserveri lisamine: loo `apps/api` (nt NestJS või Express) ja lisa see juurkataloogi `package.json` faili `workspaces` loendisse. Simulatsiooni tuuma saab sealt importida kui `@raudtee/simulation`.
 
@@ -32,6 +34,8 @@ npm test            # simulatsiooni ja rakenduse testid
 npm run test:sim    # ainult simulatsiooni tuuma testid
 npm run build       # tootmisversioon kausta dist/web
 ```
+
+Iga `main`-haru muudatuse järel käivitab GitHub Actions (`.github/workflows/pages.yml`) testid ja avaldab mängu GitHub Pagesis, kui need läbivad.
 
 ## Juhtimine
 
