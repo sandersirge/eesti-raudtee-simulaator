@@ -1,11 +1,9 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, Signal, signal, WritableSignal } from '@angular/core';
 import {
   DoorState,
   DriverRecord,
   DriverScore,
   EmergencyBrakeNotch,
-  emptyDriverRecord,
-  layout,
   LeafPatch,
   MaxTractionNotch,
   NoId,
@@ -16,13 +14,11 @@ import {
   scenarioName,
   SignalAspect,
   SimulationOptions,
-  SpeedRestriction,
-  TrainProtection,
   Weather,
   weatherName,
 } from '@raudtee/simulation';
 import { HudBoxes, hudBoxes } from '../hud/hud-boxes';
-import { emptyTimetableGraph, TimetableGraphState, timetableGraph } from '../hud/timetable-graph-state';
+import { TimetableGraphState, timetableGraph } from '../hud/timetable-graph-state';
 
 /** The signal the player's train runs to next. */
 export interface NextSignal {
@@ -32,26 +28,7 @@ export interface NextSignal {
   distanceMeters: number;
 }
 
-/** The level crossing as the view and the panels need it. */
-export interface CrossingState {
-  /** 0 = barriers up, 1 = down. */
-  barrierLowered: number;
-  /** Road lights flashing and the bell ringing. */
-  warningActive: boolean;
-  barrierSignalRed: boolean;
-  /** A car stands on the road. */
-  obstacle: boolean;
-}
-
-/** The passenger doors as the panels show them. */
-export interface DoorsState {
-  state: DoorState;
-  /** 0 shut .. 1 open. */
-  openFraction: number;
-  /** "suletud", "avanevad", "avatud" or "sulguvad". */
-  text: string;
-}
-
+/** The doors as the status row shows them. */
 const DoorTexts: Record<DoorState, string> = {
   [DoorState.Closed]: 'suletud',
   [DoorState.Opening]: 'avanevad',
@@ -65,17 +42,13 @@ export interface RunState {
   runId: number;
   seed: number;
   scenario: string;
-  weather: Weather;
   weatherName: string;
-  restrictions: readonly SpeedRestriction[];
   frontMeters: number;
   speedKmh: number;
-  /** Travel direction: 1 eastbound, -1 westbound. */
-  direction: number;
-  pantographHeight: number;
   /** "üleval", "tõuseb", "all" or "langeb". */
   pantographText: string;
-  doors: DoorsState;
+  /** "suletud", "avanevad", "avatud" or "sulguvad". */
+  doorsText: string;
   /** The wheels slip or slide on poor rail. */
   wheelSlip: boolean;
   /** Sand is going under the wheels; how full the sandboxes are (0-1). */
@@ -83,25 +56,15 @@ export interface RunState {
   sandLeft: number;
   /** The train's announcement to the passengers, while it is being made. */
   announcement: string | null;
-  highBeam: boolean;
-  /** The time of day, hours 0-24. */
-  hour: number;
-  timeSeconds: number;
   protection: ProtectionStatus;
   nextSignal: NextSignal | null;
   /** Route set from the station signal ahead, e.g. "A1 → liin". */
   route: string | null;
   automaticDispatcher: boolean;
   message: string;
-  crossing: CrossingState;
   horn: boolean;
-  airGapLit: boolean;
-  missedWhistles: number;
-  airGapViolations: number;
-  neutralSectionViolations: number;
   /** The player's train ran into the traffic train or the car on the crossing. */
   collided: boolean;
-  trafficActive: boolean;
   /** The timetable and the line graph on the left. */
   graph: TimetableGraphState;
   /** The next signal, speed sign and action, for the boxes at the top right. */
@@ -129,7 +92,6 @@ const randomSeed = (): number => Math.floor(Math.random() * 0x7fffffff) + 1;
 export class SimulationService {
   readonly tractionNotch = signal(0);
   readonly brakeNotch = signal(0);
-  readonly state = signal<RunState>(this.snapshotPlaceholder());
 
   private simulation!: RailwaySimulation;
   private runId = 0;
@@ -137,9 +99,14 @@ export class SimulationService {
   private hornOn = false;
   /** The score of the finished run (scored once). */
   private score: DriverScore | null = null;
+  private readonly published: WritableSignal<RunState>;
+  /** The run as the panels show it, renewed every frame. */
+  readonly state: Signal<RunState>;
 
   constructor() {
-    this.newRun({ randomize: false });
+    this.startRun({ randomize: false });
+    this.published = signal(this.snapshot());
+    this.state = this.published.asReadonly();
   }
 
   /** The run now in progress (rendering reads the trains, the signals and the signs from it). */
@@ -152,6 +119,11 @@ export class SimulationService {
    * replays a run, `randomize: false` gives the plain demo.
    */
   newRun(options: SimulationOptions = {}): void {
+    this.startRun(options);
+    this.publish();
+  }
+
+  private startRun(options: SimulationOptions): void {
     this.seed = options.seed ?? randomSeed();
     const randomize = options.randomize ?? true;
     this.simulation = new RailwaySimulation({
@@ -165,7 +137,6 @@ export class SimulationService {
     this.score = null;
     this.tractionNotch.set(0);
     this.brakeNotch.set(0);
-    this.publish();
   }
 
   /** Debug aid: puts the train with its front at x on the main line (turnouts normal). */
@@ -234,13 +205,13 @@ export class SimulationService {
     this.publish();
   }
 
-  /** Debug aid: the weather of this run. */
   /** Debug aid: autumn leaves on these stretches of rail. */
   setLeafPatches(patches: readonly LeafPatch[]): void {
     this.simulation.setLeafPatches(patches);
     this.publish();
   }
 
+  /** Debug aid: the weather of this run. */
   setWeather(weather: Weather): void {
     this.simulation.setWeather(weather);
     this.publish();
@@ -290,32 +261,27 @@ export class SimulationService {
   }
 
   private publish(): void {
+    this.published.set(this.snapshot());
+  }
+
+  private snapshot(): RunState {
     const sim = this.simulation;
     const train = sim.playerTrain;
     const next = sim.nextSignalForPlayer;
     const route = sim.playerRoute;
-    const crossing = sim.levelCrossing;
-    const duties = sim.duties;
-    this.state.set({
+    return {
       runId: this.runId,
       seed: this.seed,
       scenario: scenarioName(sim.scenario),
-      weather: sim.weather,
       weatherName: weatherName(sim.weather),
-      restrictions: sim.speedRestrictions,
       frontMeters: train.frontPositionMeters,
       speedKmh: train.speedKmh,
-      direction: train.direction,
-      pantographHeight: train.pantographHeight,
       pantographText: pantographText(train.pantographRaised, train.pantographHeight),
-      doors: { state: sim.doors.state, openFraction: sim.doors.openFraction, text: DoorTexts[sim.doors.state] },
+      doorsText: DoorTexts[sim.doors.state],
       wheelSlip: sim.wheelSlip,
       sanding: sim.sanding,
       sandLeft: sim.sandLeft,
       announcement: sim.announcement,
-      highBeam: sim.highBeam,
-      hour: sim.hourOfDay,
-      timeSeconds: sim.simulationTimeSeconds,
       protection: { ...sim.protectionStatus },
       nextSignal: next
         ? {
@@ -332,68 +298,12 @@ export class SimulationService {
         .split('\n')
         .filter((line) => !line.startsWith('HOIATUS: km'))
         .join('\n'),
-      crossing: {
-        barrierLowered: crossing.barrierLowered,
-        warningActive: crossing.warningActive,
-        barrierSignalRed: crossing.barrierSignalRed,
-        obstacle: crossing.obstacle,
-      },
-      horn: duties.horn,
-      airGapLit: duties.airGapLit,
-      missedWhistles: duties.missedWhistles,
-      airGapViolations: duties.airGapViolations,
-      neutralSectionViolations: duties.neutralSectionViolations,
+      horn: sim.duties.horn,
       collided: sim.collided,
-      trafficActive: sim.trafficTrainActive,
       graph: timetableGraph(sim),
       boxes: hudBoxes(sim),
       score: sim.runFinished ? (this.score ??= scoreRun(sim.driverRecord)) : null,
       record: sim.driverRecord,
-    });
-  }
-
-  private snapshotPlaceholder(): RunState {
-    return {
-      runId: 0,
-      seed: 1,
-      scenario: '',
-      weather: Weather.Clear,
-      weatherName: '',
-      restrictions: [],
-      frontMeters: layout.PlayerStartFrontMeters,
-      speedKmh: 0,
-      direction: 1,
-      pantographHeight: 1,
-      pantographText: '',
-      doors: { state: DoorState.Closed, openFraction: 0, text: DoorTexts[DoorState.Closed] },
-      wheelSlip: false,
-      sanding: false,
-      sandLeft: 1,
-      announcement: null,
-      highBeam: false,
-      hour: 12,
-      timeSeconds: 0,
-      protection: { ...new TrainProtection().status },
-      nextSignal: null,
-      route: null,
-      automaticDispatcher: true,
-      message: '',
-      crossing: { barrierLowered: 0, warningActive: false, barrierSignalRed: false, obstacle: false },
-      horn: false,
-      airGapLit: false,
-      missedWhistles: 0,
-      airGapViolations: 0,
-      neutralSectionViolations: 0,
-      collided: false,
-      trafficActive: false,
-      graph: emptyTimetableGraph(),
-      boxes: {
-        signal: { title: '', station: false, lamps: [0, 0, 0, 0], callOnCapable: false, callOn: 0, beforeEntry: false, plate: [], aspect: null, aspectName: '', distanceMeters: null, speed: '' },
-        sign: null,
-        action: null,
-      },
-      score: null,
-      record: emptyDriverRecord(),
     };
   }
 }

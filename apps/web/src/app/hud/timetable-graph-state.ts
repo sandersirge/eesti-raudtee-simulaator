@@ -48,19 +48,6 @@ export interface TimetableGraphState {
   atStop: boolean;
 }
 
-export const emptyTimetableGraph = (): TimetableGraphState => ({
-  stops: [],
-  progress: 0,
-  traffic: null,
-  clock: '',
-  punctuality: '',
-  late: false,
-  onBoard: 0,
-  leaving: 0,
-  waiting: 0,
-  atStop: false,
-});
-
 /** What the graph reads from a run. */
 export interface TimetableGraphSource {
   readonly timetable: Timetable;

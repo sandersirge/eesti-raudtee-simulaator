@@ -28,7 +28,8 @@ const BrakeLabels = ['VABASTUS', 'B1', 'B2', 'B3', 'HÄDA'] as const;
   host: {
     '(window:keydown)': 'onKey($event)',
     '(window:keyup)': 'onKeyUp($event)',
-    '(window:blur)': 'horns.set(false, false)',
+    '(window:blur)': 'releaseHeld()',
+    '(document:visibilitychange)': 'onVisibility()',
   },
   template: `
     <canvas
@@ -162,6 +163,8 @@ export class Game {
   }
 
   protected onKey(event: KeyboardEvent): void {
+    // The browser's own shortcuts (Ctrl+C, Ctrl+L, Alt+D...) are not the driver's.
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
     this.sounds.unlock();
     if (event.repeat) return;
     if (pressKey(event.code, this.desk)) event.preventDefault();
@@ -169,5 +172,16 @@ export class Game {
 
   protected onKeyUp(event: KeyboardEvent): void {
     releaseKey(event.code, this.desk);
+  }
+
+  /** The window lost the keyboard: whatever was held down is let go. */
+  protected releaseHeld(): void {
+    this.horns.set(false, false);
+    this.simulation.setSanding(false);
+    this.dragging = false;
+  }
+
+  protected onVisibility(): void {
+    this.sounds.setPaused(document.hidden);
   }
 }

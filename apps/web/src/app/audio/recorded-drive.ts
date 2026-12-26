@@ -10,6 +10,8 @@
  * looped, its pitch and loudness following the speed.
  */
 
+import { randomSource } from './audio-nodes';
+
 /** Seconds into a recording against the speed there (km/h), in order of time. */
 export type SpeedTable = readonly (readonly [seconds: number, kmh: number])[];
 
@@ -84,7 +86,7 @@ class GrainBank {
   buffer: AudioBuffer | null = null;
   level = 0;
   private next = 0;
-  private variation = 7;
+  private readonly random = randomSource(7);
 
   constructor(
     private readonly context: AudioContext,
@@ -103,8 +105,7 @@ class GrainBank {
     if (this.next < now) this.next = now;
     while (this.next < now + LookAheadSeconds) {
       const { seconds, rate, spread } = placeForSpeed(this.table, kmh, buffer.duration);
-      this.variation = (Math.imul(this.variation, 1103515245) + 12345) >>> 0;
-      const u = (this.variation >>> 8) / (1 << 24);
+      const u = this.random();
       const jitter = spread === undefined ? (u - 0.5) * 2 * GrainJitterSeconds : u * spread;
       const offset = Math.min(Math.max(seconds + jitter, 0), buffer.duration - GrainSeconds * rate - 0.01);
       const source = this.context.createBufferSource();

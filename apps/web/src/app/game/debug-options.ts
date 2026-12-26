@@ -3,8 +3,8 @@ import { SimulationService } from '../simulation/simulation.service';
 
 /**
  * Debug aids from the address: ?seed=<n> replays a run, ?scenario=<0-3> picks the start, ?plain=1
- * gives the plain demo run, ?weather=<clear|hazy|overcast|fog|frost> sets the weather,
- * ?hour=<0-24> the time of day, ?at=<metres> starts the train there, ?view=cab in the cab,
+ * gives the plain demo run, ?weather=<clear|hazy|overcast|fog|frost|rain|snow> sets the
+ * weather, ?hour=<0-24> the time of day, ?at=<metres> starts the train there, ?view=cab in the cab,
  * ?airgap=1 switches the air gap indicator on, ?stall=<seconds> stalls a car on the level
  * crossing, ?score=1 shows the score sheet, ?leaves=1 puts autumn leaves on the rail.
  */
@@ -28,13 +28,13 @@ const positive = (value: string | null): number | null => {
 
 export function parseDebugOptions(search: string): DebugOptions {
   const params = new URLSearchParams(search);
-  const scenario = params.get('scenario');
+  const scenario = Number(params.get('scenario') ?? NaN);
   const weather = params.get('weather') as Weather | null;
   const hour = params.get('hour');
   return {
     run: {
       seed: positive(params.get('seed')) ?? undefined,
-      scenario: scenario !== null ? Number(scenario) : undefined,
+      scenario: Number.isInteger(scenario) ? scenario : undefined,
       randomize: params.get('plain') !== '1',
     },
     weather: weather && Object.values(Weather).includes(weather) ? weather : null,

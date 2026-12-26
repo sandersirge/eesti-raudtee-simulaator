@@ -13,7 +13,7 @@ import { RunState } from '../simulation/simulation.service';
       <span>Marsruut: {{ s.route ?? '-' }}</span>
       <span>Dispetšer: {{ s.automaticDispatcher ? 'automaatne' : 'käsitsi' }}</span>
       <span>Vooluvõttur: {{ s.pantographText }}</span>
-      <span>Uksed: {{ s.doors.text }}</span>
+      <span>Uksed: {{ s.doorsText }}</span>
     </div>
     <div class="row keys">{{ keyHelp }}</div>
     <div class="row run">
