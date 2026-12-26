@@ -40,7 +40,7 @@ export const C = {
   leverZ: 0.19,
 } as const;
 
-export const CouplerColors = {
+const CouplerColors = {
   mount: [30, 31, 33],
   bar: [58, 60, 62],
   bellows: [24, 24, 26],

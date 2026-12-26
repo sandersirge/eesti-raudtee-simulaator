@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { LeafPatch, Track, TurnoutDimensions } from '@raudtee/simulation';
 import { Frame, SceneLayer, SceneView } from './scene-view';
-import { RailTopHeight } from './track-mesh';
+import { RailTopHeight } from './heights';
 
 /** Fallen leaves per square metre of track bed, and how wide they lie (either side of the middle). */
 const LeavesPerSquareMeter = 45;

@@ -1,12 +1,9 @@
 import { layout, Track } from '@raudtee/simulation';
 import { barn, fence, fruitTree, house, sauna } from './farm-buildings';
 import {
-  Birch,
   Bushes,
   CrownFraction,
   Kind,
-  Pine,
-  Spruce,
   Trees,
   alder,
   birch,
@@ -35,7 +32,7 @@ import { Farms, Farmstead, forestCover, inYard, landClear, standMix } from './la
 
 // One chunk of land along the line: its trees, bushes, tufts, farmyards and the distant treeline.
 
-export const Horizon = {
+const Horizon = {
   stepMeters: 3,
   nearLateral: 145,
   lateralRange: 90,
@@ -244,7 +241,7 @@ export function farmyards(
 }
 
 /** The treeline's height at step i of a run (salt tells the runs apart), tree tips above it. */
-export function treelineHeight(i: number, along: number, salt: number): number {
+function treelineHeight(i: number, along: number, salt: number): number {
   const canopy =
     Horizon.height +
     Horizon.heightRange * noise(along, salt * 500, Horizon.heightNoiseMeters, 10 + salt);
@@ -252,11 +249,11 @@ export function treelineHeight(i: number, along: number, salt: number): number {
   return canopy + tip + Horizon.tipJitter * unit(i, salt, 11);
 }
 
-export const treelineColor = (along: number, salt: number): Rgb =>
+const treelineColor = (along: number, salt: number): Rgb =>
   mix(Horizon.front, Horizon.light, smoothstep((noise(along, salt * 300, 120, 12) - 0.55) / 0.2));
 
 /** One step of the treeline: a front face with the ragged top, the canopy sloping back and a back face. */
-export function treelineStep(
+function treelineStep(
   g: LandBuilder,
   a: V3,
   b: V3,

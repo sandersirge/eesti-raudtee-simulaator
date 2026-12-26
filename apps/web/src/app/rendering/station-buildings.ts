@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { Track } from '@raudtee/simulation';
 import { GeometryBuilder, Rgb } from './geometry-builder';
-import { PlatformHeight, RailTopHeight } from './track-mesh';
+import { PlatformHeight, RailTopHeight } from './heights';
 
-// The station houses and the halt's shelter and lamps (C++ StationModel and
+// The station houses and the halt's shelter (C++ StationModel and
 // constants/Station.hpp). Heights in the C++ are from the rail top; here they are lifted by it.
 const LoopOffset = 9;
 const PlatformEdgeZ = 1.92;
@@ -34,7 +34,7 @@ const WindowPaneHeight = 1.5;
 const WindowPaneInset = 0.02;
 const WallFittingThickness = 0.1;
 
-// The halt: a shelter (ootekoda) at the middle against the back edge, lamp posts along it.
+// The halt: a shelter (ootekoda) at the middle against the back edge.
 const Halt = {
   platformWidth: 3.5,
   shelterLength: 6,
@@ -50,12 +50,6 @@ const Halt = {
   benchDepth: 0.45,
   benchHeight: 0.45,
   benchSeat: 0.06,
-  lampPitch: 40,
-  lampFromEnd: 15,
-  lampHeight: 4.5,
-  lampPost: 0.1,
-  lampArm: 0.7,
-  lampHead: 0.25,
 };
 
 const Colors = {
@@ -69,8 +63,6 @@ const Colors = {
   shelterGlass: [150, 176, 190],
   shelterRoof: [90, 94, 98],
   bench: [120, 86, 58],
-  lampPost: [110, 114, 118],
-  lampHead: [230, 228, 210],
 } satisfies Record<string, Rgb>;
 
 /** Height above the rail top in the scene. */
@@ -104,13 +96,6 @@ export function buildStationBuildings(track: Track): THREE.Group {
     const s = halt.side;
     const backZ = PlatformEdgeZ + Halt.platformWidth;
     const top = PlatformHeight;
-    // Lamp posts at the back edge, arms over the platform.
-    for (let x = halt.startMeters + Halt.lampFromEnd; x <= halt.endMeters - Halt.lampFromEnd + 0.1; x += Halt.lampPitch) {
-      const postZ = track.mainLineLateralAt(x) + s * (backZ - Halt.shelterBackInset);
-      g.box([x, top + Halt.lampHeight / 2, postZ], [Halt.lampPost, Halt.lampHeight, Halt.lampPost], Colors.lampPost);
-      g.box([x, top + Halt.lampHeight, postZ - (s * Halt.lampArm) / 2], [Halt.lampPost, Halt.lampPost, Halt.lampArm], Colors.lampPost);
-      g.box([x, top + Halt.lampHeight - Halt.lampHead / 2, postZ - s * Halt.lampArm], [Halt.lampHead * 1.6, Halt.lampHead, Halt.lampHead], Colors.lampHead);
-    }
     // The shelter: posts, a roof, glass back and side panels open at the bottom and top, a bench.
     const shelterX = (halt.startMeters + halt.endMeters) / 2;
     const back = track.mainLineLateralAt(shelterX) + s * (backZ - Halt.shelterBackInset);

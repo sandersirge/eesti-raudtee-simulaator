@@ -241,7 +241,7 @@ export function clump(
 }
 
 /** One drooping tier of a spruce: a ragged cone and a shallow underside back to the trunk. */
-export function spruceTier(
+function spruceTier(
   g: LandBuilder,
   baseY: number,
   tipY: number,

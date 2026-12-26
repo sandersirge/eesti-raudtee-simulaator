@@ -84,7 +84,7 @@ export const FarmColors = {
 // --- Buildings ---------------------------------------------------------------------------------
 
 /** Walls with a pitched roof whose ridge runs along x, centred on the origin. Returns the ridge height. */
-export function gabledBuilding(
+function gabledBuilding(
   g: LandBuilder,
   length: number,
   depth: number,
@@ -144,7 +144,7 @@ export function gabledBuilding(
 }
 
 /** A window on a wall facing +z (side 1) or -z (side -1) at `wall` from the middle. */
-export function houseWindow(
+function houseWindow(
   g: LandBuilder,
   x: number,
   y: number,

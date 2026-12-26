@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { layout, LinesideDisplay, SignalLamp, SignalType, Track, TrackSignal, Westbound } from '@raudtee/simulation';
-import { LocalGroundY, MeshBatch } from './geometry';
-import { RailTopHeight } from './track-mesh';
+import { lampGlowTexture, LocalGroundY, MeshBatch } from './geometry';
+import { RailTopHeight } from './heights';
 
 // Dimensions in metres, from the C++ SignalModel (render::signal).
 const HeadFaceOffset = 0.32; // front plane of the heads before the mast
@@ -80,7 +80,7 @@ const Lamps: readonly [SignalLamp, LampColors][] = [
 ];
 
 /** "A1" -> "A\n1": the letter over the route number (C++ signalPlateText). */
-export function signalPlateText(name: string): string {
+function signalPlateText(name: string): string {
   for (let i = 1; i < name.length; ++i)
     if (/[0-9]/.test(name[i]) && !/[0-9]/.test(name[i - 1])) return `${name.slice(0, i)}\n${name.slice(i)}`;
   return name;
@@ -119,7 +119,7 @@ export class SignalMeshes {
     rim: new THREE.MeshBasicMaterial({ color: Colors.rim }),
     stripes: new THREE.MeshLambertMaterial({ map: stripedTexture() }),
   };
-  private readonly glowTexture = glowTexture();
+  private readonly glowTexture = lampGlowTexture();
   /** All lenses and all their cores, each lamp its own instance with its own colour. */
   private lenses!: THREE.InstancedMesh;
   private cores!: THREE.InstancedMesh;
@@ -345,23 +345,6 @@ export class SignalMeshes {
     root.add(hood, rim, lens, core, glow);
     this.lamps.push({ signal, lamp, colors, lens, core, glow, world: new THREE.Vector3(), facing: new THREE.Vector3() });
   }
-}
-
-/** Soft round glow: white in the middle fading out to the edge (tinted by the sprite colour). */
-function glowTexture(): THREE.Texture {
-  const size = 64;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const context = canvas.getContext('2d')!;
-  const gradient = context.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  gradient.addColorStop(0, 'rgba(255,255,255,1)');
-  gradient.addColorStop(0.35, 'rgba(255,255,255,0.6)');
-  gradient.addColorStop(1, 'rgba(255,255,255,0)');
-  context.fillStyle = gradient;
-  context.fillRect(0, 0, size, size);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
 }
 
 /** White enamel plate with a black frame and the signal's name (letter over number if two lines). */

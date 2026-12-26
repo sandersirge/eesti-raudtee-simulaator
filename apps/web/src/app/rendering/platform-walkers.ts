@@ -50,10 +50,6 @@ export class Walkers {
     this.group.add(this.bodies, this.heads);
   }
 
-  get count(): number {
-    return this.walkers.length;
-  }
-
   spawn(from: THREE.Vector3, waypoints: THREE.Vector3[], color: THREE.Color, height: number, delay: number): void {
     if (this.walkers.length >= MaxWalkers) return;
     this.walkers.push({ position: from.clone(), waypoints, color: color.clone(), height, delay, phase: Math.random() * Math.PI * 2 });

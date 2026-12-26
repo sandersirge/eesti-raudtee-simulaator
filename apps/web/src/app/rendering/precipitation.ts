@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Precipitation, precipitationOf } from '@raudtee/simulation';
-import { canvas2d, canvasTexture } from './geometry';
+import { radialTexture } from './geometry';
 import { Frame, SceneLayer } from './scene-view';
 
 /** The box of falling rain or snow kept round the camera (metres). */
@@ -26,17 +26,12 @@ const HiddenY = -1e4;
 
 const wrap = (value: number, center: number, size: number) => center + ((((value - center + size / 2) % size) + size) % size) - size / 2;
 
-function flakeTexture(): THREE.Texture {
-  const size = 32;
-  const [element, c] = canvas2d(size, size);
-  const gradient = c.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  gradient.addColorStop(0, 'rgba(255,255,255,1)');
-  gradient.addColorStop(0.5, 'rgba(255,255,255,0.7)');
-  gradient.addColorStop(1, 'rgba(255,255,255,0)');
-  c.fillStyle = gradient;
-  c.fillRect(0, 0, size, size);
-  return canvasTexture(element);
-}
+const flakeTexture = () =>
+  radialTexture(32, [
+    [0, 'rgba(255,255,255,1)'],
+    [0.5, 'rgba(255,255,255,0.7)'],
+    [1, 'rgba(255,255,255,0)'],
+  ]);
 
 /**
  * Rain (thin falling streaks) or snow (drifting flakes) in a box round the camera. The particles

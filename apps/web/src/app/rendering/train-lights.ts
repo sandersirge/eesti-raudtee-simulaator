@@ -3,7 +3,7 @@ import { Weather } from '@raudtee/simulation';
 import { darkness } from './daylight';
 import { canvas2d, canvasTexture } from './geometry';
 import { Frame, SceneLayer } from './scene-view';
-import { RailTopHeight } from './track-mesh';
+import { RailTopHeight } from './heights';
 
 /** The headlights sit this high over the rail top and light the line ahead. */
 const LampHeight = 1.6;
@@ -55,7 +55,7 @@ export class TrainLights implements SceneLayer {
       geometry,
       new THREE.MeshBasicMaterial({
         color: 0xfff2d8,
-        alphaMap: this.texture,
+        map: this.texture,
         transparent: true,
         depthWrite: false,
         side: THREE.DoubleSide,

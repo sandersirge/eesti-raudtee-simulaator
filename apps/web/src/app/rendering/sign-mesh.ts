@@ -15,7 +15,7 @@ import {
   slowDownFace,
   spiralTexture,
 } from './sign-faces';
-import { PlatformHeight, RailTopHeight } from './track-mesh';
+import { PlatformHeight, RailTopHeight } from './heights';
 
 // Dimensions in metres from the rail top, from the C++ render::signs.
 const PostSize = 0.08;
@@ -251,7 +251,7 @@ export class SignMeshes {
   }
 
   /** The air gap indicators show their row of white lamps, steady, while switched on. */
-  update(_timeSeconds: number, airGapLit: boolean): void {
+  update(airGapLit: boolean): void {
     for (const lamps of this.indicatorLamps) lamps.visible = airGapLit;
   }
 

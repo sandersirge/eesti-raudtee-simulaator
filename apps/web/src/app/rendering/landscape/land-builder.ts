@@ -92,6 +92,7 @@ export class LandBuilder {
    * stored once, so the GPU shades it once rather than once per triangle (about a quarter as many).
    */
   build(material: THREE.Material): THREE.Mesh {
+    faceOutwards(this.positions, this.normals, this.colors);
     const { positions, normals, colors, index } = shareVertices(this.positions, this.normals, this.colors);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -100,6 +101,24 @@ export class LandBuilder {
     geometry.setIndex(new THREE.BufferAttribute(index, 1));
     geometry.computeBoundingSphere();
     return new THREE.Mesh(geometry, material);
+  }
+}
+
+/**
+ * Winds every triangle to face the way its normals point (in place). The land is drawn from both
+ * sides, and a triangle seen from its back is lit as if its normals pointed the other way.
+ */
+export function faceOutwards(positions: number[], normals: number[], colors: number[]): void {
+  for (let t = 0; t < positions.length; t += 9) {
+    const edge = (corner: number, k: number) => positions[t + corner * 3 + k] - positions[t + k];
+    const normal = (k: number) => normals[t + k] + normals[t + 3 + k] + normals[t + 6 + k];
+    const facing =
+      (edge(1, 1) * edge(2, 2) - edge(1, 2) * edge(2, 1)) * normal(0) +
+      (edge(1, 2) * edge(2, 0) - edge(1, 0) * edge(2, 2)) * normal(1) +
+      (edge(1, 0) * edge(2, 1) - edge(1, 1) * edge(2, 0)) * normal(2);
+    if (facing >= 0) continue;
+    for (const list of [positions, normals, colors])
+      for (let k = t + 3; k < t + 6; ++k) [list[k], list[k + 3]] = [list[k + 3], list[k]];
   }
 }
 

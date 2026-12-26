@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { layout, NoId, onCatenaryMast, Track } from '@raudtee/simulation';
 import { beam, box, lambert, LocalGroundY, MeshBatch } from './geometry';
 import { ChunkedInstances } from './chunked-instances';
-import { RailTopHeight } from './track-mesh';
+import { RailTopHeight } from './heights';
 
 /** How far from the camera the lattice masts are drawn. */
 const MastViewMeters = 2500;
@@ -32,7 +32,7 @@ const MessengerInsulatorSheds = 10;
 const MessengerShedSize = 0.22;
 const MessengerRodSize = 0.06;
 const SameTrackMeters = 0.05;
-export const ContactWireY = 6.8;
+const ContactWireY = 6.8;
 const MessengerY = 8.3;
 const MessengerSag = 0.35;
 const Stagger = 0.25;
@@ -78,7 +78,7 @@ const Colors = {
  * nudged clear of signals and signs. The air gap's masts and the masts carrying signs of the
  * overhead line are fixed points the spans lead up to; no mast stands in the neutral section.
  */
-export function supportPositions(track: Track): number[] {
+function supportPositions(track: Track): number[] {
   const lineEnd = Math.max(...track.segments.map((s) => s.endX));
   const obstacles: number[] = [];
   const anchorSet = new Set<number>([layout.AirGapStartMeters, layout.AirGapEndMeters]);

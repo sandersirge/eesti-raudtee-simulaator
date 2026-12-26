@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Direction, Eastbound, layout, LevelCrossing, Track, Westbound } from '@raudtee/simulation';
-import { box, canvas2d, canvasTexture, faceX, lambert, lineside, LocalGroundY, MeshBatch, post } from './geometry';
+import { box, canvas2d, canvasTexture, faceX, lambert, lampGlowTexture, lineside, LocalGroundY, MeshBatch, post } from './geometry';
 import { crossingPlateFace, spiralTexture } from './sign-faces';
 import { concreteTexture } from './track-textures';
 
@@ -303,7 +303,7 @@ export class CrossingMeshes {
   private readonly hazards: THREE.MeshLambertMaterial;
   private readonly car: THREE.Group;
   private readonly asphaltTexture = concreteTexture();
-  private readonly glowTexture = glowTexture();
+  private readonly glowTexture = lampGlowTexture();
 
   constructor(track: Track, crossing: LevelCrossing) {
     const x = crossing.x;
@@ -693,18 +693,5 @@ function namePlateTexture(): THREE.Texture {
   const lines = ['Raudteeülesõit nr 1-245', '„Metsaküla“', 'Tel 600 0000'];
   c.font = 'bold 40px system-ui, "Segoe UI", Arial, sans-serif';
   lines.forEach((line, i) => c.fillText(line, w / 2, h / 2 + (i - 1) * 78));
-  return canvasTexture(element);
-}
-
-/** Soft round glow: white in the middle fading out to the edge (tinted by the sprite colour). */
-function glowTexture(): THREE.Texture {
-  const size = 64;
-  const [element, c] = canvas2d(size, size);
-  const gradient = c.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  gradient.addColorStop(0, 'rgba(255,255,255,1)');
-  gradient.addColorStop(0.35, 'rgba(255,255,255,0.6)');
-  gradient.addColorStop(1, 'rgba(255,255,255,0)');
-  c.fillStyle = gradient;
-  c.fillRect(0, 0, size, size);
   return canvasTexture(element);
 }

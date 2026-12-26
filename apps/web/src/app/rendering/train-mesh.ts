@@ -4,7 +4,7 @@ import { CabInterior } from './cab-interior';
 import { buildCar, DoorPlugOut, DoorSlide } from './flirt/flirt-car';
 import { CarCount, RoofTop } from './flirt/flirt-dimensions';
 import { GeometryBuilder } from './geometry-builder';
-import { RailTopHeight } from './track-mesh';
+import { RailTopHeight } from './heights';
 import { CabView } from './scene-view';
 import { sheltered } from './surface-weather';
 

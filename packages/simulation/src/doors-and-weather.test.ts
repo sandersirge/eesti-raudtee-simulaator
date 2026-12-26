@@ -36,6 +36,16 @@ describe('doors and passengers', () => {
     expect(simulation.driverRecord.passengersLeftBehind).toBe(0);
   });
 
+  it('stay open on the platform side when the driver changes cabs', () => {
+    const simulation = new RailwaySimulation();
+    simulation.toggleDoors();
+    run(simulation, 4);
+    expect(simulation.changeCab()).toBe(true);
+    // The platform on the left going east is on the right going west.
+    expect(simulation.playerTrain.direction).toBe(-1);
+    expect(simulation.doors.side).toBe(1);
+  });
+
   it('are counted one by one, and the train announces the next stop after leaving', () => {
     const simulation = new RailwaySimulation();
     const { passengers, passengerInfo } = simulation;

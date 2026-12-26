@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { RailTopHeight } from './track-mesh';
+import { RailTopHeight } from './heights';
 
 /**
  * Lineside models are built as in the C++ simulator, with heights from the rail top; their
@@ -86,3 +86,21 @@ export function canvasTexture(element: HTMLCanvasElement): THREE.CanvasTexture {
   texture.anisotropy = 8;
   return texture;
 }
+
+/** A soft round spot: `stops` are colours from the middle (0) to the edge (1). */
+export function radialTexture(size: number, stops: readonly (readonly [at: number, color: string])[]): THREE.CanvasTexture {
+  const [element, c] = canvas2d(size, size);
+  const gradient = c.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  for (const [at, color] of stops) gradient.addColorStop(at, color);
+  c.fillStyle = gradient;
+  c.fillRect(0, 0, size, size);
+  return canvasTexture(element);
+}
+
+/** The glow round a signal lamp: white fading out to the edge (tinted by the sprite's colour). */
+export const lampGlowTexture = () =>
+  radialTexture(64, [
+    [0, 'rgba(255,255,255,1)'],
+    [0.35, 'rgba(255,255,255,0.6)'],
+    [1, 'rgba(255,255,255,0)'],
+  ]);

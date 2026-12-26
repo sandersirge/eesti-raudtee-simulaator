@@ -14,9 +14,9 @@ import { Farmstead, Ground, farmsteads, groundTint } from './land-placement';
 // --- The landscape -----------------------------------------------------------------------------
 
 /** Chunks nearer than this to the camera get the detailed trees. */
-export const FarDetailMeters = 300;
+const FarDetailMeters = 300;
 /** Chunks are built until about this much time has gone in a frame. */
-export const BuildBudgetMilliseconds = 6;
+const BuildBudgetMilliseconds = 6;
 /** The ground is drawn in stretches this long, each culled on its own. */
 const GroundStretchMeters = 500;
 
@@ -91,26 +91,10 @@ export class Landscape {
     }
   }
 
-  /** Builds every chunk the camera may see from x within `viewMeters` (for tests and checks). */
-  buildAround(cameraX: number, viewMeters: number): void {
-    for (let i = 0; i < 1000; ++i) {
-      const before = this.chunkCount();
-      this.update(cameraX, viewMeters);
-      if (this.chunkCount() === before) return;
-    }
-  }
-
   dispose(): void {
     this.group.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
     this.material.dispose();
     this.groundMaterial.dispose();
-  }
-
-  private chunkCount(): number {
-    let count = 0;
-    for (const chunk of this.chunks.values())
-      count += (chunk.detailed ? 1 : 0) + (chunk.simple ? 1 : 0);
-    return count;
   }
 
   private buildChunk(index: number, simple: boolean): THREE.Mesh {

@@ -39,7 +39,7 @@ export function sheltered<M extends THREE.MeshLambertMaterial>(material: M): M {
 }
 
 /** Adds the snow and wetness to the Lambert shader (once, before any Lambert material compiles). */
-export function installSurfaceWeather(): void {
+function installSurfaceWeather(): void {
   if (installed) return;
   installed = true;
   const lambert = THREE.MeshLambertMaterial.prototype;

@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { Track } from '@raudtee/simulation';
 import { darkness } from './daylight';
 import { doorPositions } from './flirt/flirt-car';
-import { canvas2d, canvasTexture } from './geometry';
+import { radialTexture } from './geometry';
 import { Frame, SceneLayer, SceneView } from './scene-view';
 import { Walkers } from './platform-walkers';
-import { PlatformHeight } from './track-mesh';
+import { PlatformHeight } from './heights';
 
 /** At most this many people are drawn on one platform. */
 const MaxPeople = 70;
@@ -39,17 +39,12 @@ function platformPlace(track: Track, fromMeters: number): { side: number; middle
   return halt ? { side: halt.side, middle: HaltMiddle, spread: HaltSpread } : null;
 }
 
-function glowTexture(): THREE.Texture {
-  const size = 64;
-  const [element, c] = canvas2d(size, size);
-  const gradient = c.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  gradient.addColorStop(0, 'rgba(255,240,210,1)');
-  gradient.addColorStop(0.3, 'rgba(255,220,160,0.5)');
-  gradient.addColorStop(1, 'rgba(255,200,120,0)');
-  c.fillStyle = gradient;
-  c.fillRect(0, 0, size, size);
-  return canvasTexture(element);
-}
+const glowTexture = () =>
+  radialTexture(64, [
+    [0, 'rgba(255,240,210,1)'],
+    [0.3, 'rgba(255,220,160,0.5)'],
+    [1, 'rgba(255,200,120,0)'],
+  ]);
 
 /**
  * Life on the platforms: the passengers waiting for the player's train (fewer as they board) and

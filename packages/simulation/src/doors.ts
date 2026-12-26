@@ -57,6 +57,11 @@ export class TrainDoors {
     if (this.stateValue !== DoorState.Closed) this.stateValue = DoorState.Closing;
   }
 
+  /** The driver changed cabs: what was right of the travel direction is now left of it. */
+  turnRound(): void {
+    this.sideValue = -this.sideValue;
+  }
+
   update(delta: number): void {
     if (this.stateValue === DoorState.Opening) {
       this.openness = Math.min(1, this.openness + delta / DoorOpeningSeconds);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Track, TrackPath, Train } from '@raudtee/simulation';
-import { RailTopHeight } from './track-mesh';
+import { RailTopHeight } from './heights';
 
 // Limits, defaults and sensitivities of the outside (orbit) and cab cameras (C++ CameraSettings).
 const Deg = Math.PI / 180;
@@ -28,8 +28,8 @@ const CabMinPitch = -55;
 const CabMaxPitch = 30;
 const CabLookDegreesPerPixel = 0.2;
 /** The driver's eye behind the train front and above the rail top, seated. */
-export const CabEyeBehindFront = 2.25;
-export const CabEyeHeight = 2.55;
+const CabEyeBehindFront = 2.25;
+const CabEyeHeight = 2.55;
 const CabTargetDistance = 10;
 const CabNearPlane = 0.2;
 

@@ -479,6 +479,7 @@ export class RailwaySimulation {
       return false;
     }
     train.changeCab();
+    this.doors.turnRound();
     this.duties.resetWhistle();
     this.playerPathValue.reverse();
     this.protection.reset();

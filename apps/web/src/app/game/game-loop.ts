@@ -21,7 +21,11 @@ export class GameLoop {
     private readonly horns: HornButtons,
   ) {
     this.renderer = new SceneRenderer(canvas, simulation.run);
-    const fit = () => this.renderer.resize(canvas.clientWidth, canvas.clientHeight);
+    const fit = () => {
+      this.renderer.resize(canvas.clientWidth, canvas.clientHeight);
+      // Resizing wipes the canvas after this frame was drawn: draw it again before it is shown.
+      this.renderer.render();
+    };
     this.observer = new ResizeObserver(fit);
     this.observer.observe(canvas);
     fit();

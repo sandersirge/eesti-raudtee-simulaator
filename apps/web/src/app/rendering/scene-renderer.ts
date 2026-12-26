@@ -11,6 +11,7 @@ import { Landscape } from './landscape/landscape';
 import { Palette } from './palette';
 import { PantographGlow } from './pantograph-glow';
 import { PlatformLife } from './platform-life';
+import { buildPlatforms } from './platform-mesh';
 import { RailLeaves } from './rail-leaves';
 import { PrecipitationLayer } from './precipitation';
 import { Frame, SceneLayer, SceneView } from './scene-view';
@@ -18,7 +19,7 @@ import { SignMeshes } from './sign-mesh';
 import { SignalMeshes } from './signal-mesh';
 import { SurfaceWeather } from './surface-weather';
 import { buildStationBuildings } from './station-buildings';
-import { buildPlatforms, TrackMeshes } from './track-mesh';
+import { TrackMeshes } from './track-mesh';
 import { TrainLights } from './train-lights';
 import { TrainMesh } from './train-mesh';
 
@@ -28,6 +29,7 @@ export type { SceneView } from './scene-view';
 /** The land is shown this far from the camera at most (and never past the fog end). */
 const LandViewMeters = 1500;
 const MaxPixelRatio = 1.5;
+const pixelRatio = () => Math.min(window.devicePixelRatio, MaxPixelRatio);
 
 /** What never moves: the far ground, the platforms and buildings, the buffer stops, the overhead line. */
 function buildStaticScenery(track: Track): THREE.Group {
@@ -83,7 +85,7 @@ class Signs implements SceneLayer {
   }
 
   update({ view }: Frame): void {
-    this.meshes?.update(view.simulationTimeSeconds, view.airGapIndicatorLit);
+    this.meshes?.update(view.airGapIndicatorLit);
   }
 
   dispose(): void {
@@ -113,7 +115,7 @@ export class SceneRenderer {
     const track = view.track;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     // Above 1.5 the extra pixels cost much more than they show (the edges are antialiased anyway).
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, MaxPixelRatio));
+    this.renderer.setPixelRatio(pixelRatio());
 
     const atmosphere = new Atmosphere(this.scene);
     const landscape = new Landscape(track, Palette.grass);
@@ -164,6 +166,8 @@ export class SceneRenderer {
   }
 
   render(): void {
+    // The browser zoomed, or the window moved to another screen.
+    if (this.renderer.getPixelRatio() !== pixelRatio()) this.renderer.setPixelRatio(pixelRatio());
     const view = this.view;
     this.cameraControl.apply(this.camera, view.playerTrain, view.track, view.playerPath);
     const frame: Frame = { view, camera: this.camera, cabView: this.cameraControl.mode === 'cab' };

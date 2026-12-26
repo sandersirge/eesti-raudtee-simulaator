@@ -249,7 +249,8 @@ const gaugeAngle = (value: number, maximum: number) =>
  * desk wrapping round the driver, a raised instrument panel under the windscreen with three live
  * screens, two pressure gauges, the cab signal and indicator buttons, key clusters, the
  * traction/brake controller and the side consoles. Built in the train frame with the front tip
- * at frontX; the moving parts are rebuilt when what they show changes.
+ * at frontX; the needles turn, the other moving parts are
+ * rebuilt when what they show changes.
  */
 export class CabInterior {
   readonly group = new THREE.Group();
@@ -257,11 +258,15 @@ export class CabInterior {
   private readonly desk: Plane;
   private readonly panel: Plane;
   private readonly dynamic = new THREE.Group();
+  private readonly reservoirNeedle: THREE.Group;
+  private readonly cylinderNeedle: THREE.Group;
+  /** Turning about this, a needle goes clockwise for the driver: into the panel. */
+  private readonly needleAxis: THREE.Vector3;
   private dynamicKey = '';
   private readonly disposables: { dispose(): void }[] = [];
 
   constructor(
-    private readonly frontX: number,
+    frontX: number,
     private readonly lit: THREE.Material,
     private readonly glow: THREE.Material,
   ) {
@@ -270,6 +275,9 @@ export class CabInterior {
     const panelTopX = frontX - PanelTopBehindFront;
     this.desk = new Plane([nearX, DeskNearY, 0], [farX, DeskFarY, 0]);
     this.panel = new Plane([farX, DeskFarY, 0], [panelTopX, PanelTopY, 0]);
+    this.needleAxis = new THREE.Vector3(...this.panel.n).negate();
+    this.reservoirNeedle = this.needle(MainReservoirGaugeV);
+    this.cylinderNeedle = this.needle(BrakeCylinderGaugeV);
     const g = new GeometryBuilder();
     const desk = this.desk;
     const panel = this.panel;
@@ -344,7 +352,7 @@ export class CabInterior {
     this.screen(LeftScreen, this.displays.left);
     this.screen(CentreScreen, this.displays.centre);
     this.screen(RightScreen, this.displays.right);
-    this.group.add(this.dynamic);
+    this.group.add(this.dynamic, this.reservoirNeedle, this.cylinderNeedle);
   }
 
   update(run: CabView): void {
@@ -360,9 +368,9 @@ export class CabInterior {
     const controllerTravel = (notch(controls.tractionNotch) - notch(controls.brakeNotch)) / MaxNotch;
     const reservoirAngle = gaugeAngle(mainReservoirBar, MainReservoirMaxBar);
     const cylinderAngle = gaugeAngle(brakeCylinderBar, BrakeCylinderMaxBar);
+    this.turnNeedle(this.reservoirNeedle, reservoirAngle);
+    this.turnNeedle(this.cylinderNeedle, cylinderAngle);
     const key = [
-      reservoirAngle.toFixed(3),
-      cylinderAngle.toFixed(3),
       controllerTravel,
       protection.cabAspect,
       protection.emergencyBrake,
@@ -372,8 +380,6 @@ export class CabInterior {
     this.dynamicKey = key;
 
     const g = new GeometryBuilder();
-    this.needle(g, MainReservoirGaugeV, reservoirAngle);
-    this.needle(g, BrakeCylinderGaugeV, cylinderAngle);
     // The cab signal: the window of the current aspect lights up, the others stay dimly tinted.
     AlsWindows.forEach((window, i) => {
       const top = AlsFirstWindowTop - i * AlsWindowPitch;
@@ -416,13 +422,30 @@ export class CabInterior {
     this.group.add(object);
   }
 
-  /** A gauge needle: the angle from straight up, clockwise, in the panel plane. */
-  private needle(g: GeometryBuilder, vc: number, angle: number): void {
-    const du = Math.sin(angle);
-    const dv = Math.cos(angle);
-    const w = NeedleHalfWidth;
+  /** A gauge needle pointing straight up in the panel plane, its origin on the gauge's hub. */
+  private needle(vc: number): THREE.Group {
+    const g = new GeometryBuilder();
     const p = this.panel;
-    g.triangle(p.at(GaugeU - dv * w, vc + du * w, NeedleLift), p.at(GaugeU + dv * w, vc - du * w, NeedleLift), p.at(GaugeU + du * NeedleLength, vc + dv * NeedleLength, NeedleLift), Colors.gaugeNeedle);
+    g.triangle(
+      p.at(GaugeU - NeedleHalfWidth, vc, NeedleLift),
+      p.at(GaugeU + NeedleHalfWidth, vc, NeedleLift),
+      p.at(GaugeU, vc + NeedleLength, NeedleLift),
+      Colors.gaugeNeedle,
+    );
+    const hub = new THREE.Vector3(...p.at(GaugeU, vc, NeedleLift));
+    const needle = g.build(this.lit, this.glow);
+    needle.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      o.geometry.translate(-hub.x, -hub.y, -hub.z);
+      this.disposables.push(o.geometry);
+    });
+    needle.position.copy(hub);
+    return needle;
+  }
+
+  /** Turns a needle to `angle` from straight up, clockwise as the driver sees it. */
+  private turnNeedle(needle: THREE.Group, angle: number): void {
+    needle.quaternion.setFromAxisAngle(this.needleAxis, angle);
   }
 
   /** A lever shaft and knob, `travel` (-1..1) along its slot. */

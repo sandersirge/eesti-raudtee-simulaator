@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { canvas2d, canvasTexture } from './geometry';
+import { radialTexture } from './geometry';
 import { Frame, SceneLayer } from './scene-view';
-import { RailTopHeight } from './track-mesh';
+import { RailTopHeight } from './heights';
 import { pantographHead } from './train-mesh';
 
 /** How long an arc at the pantograph lights up the scene. */
@@ -10,17 +10,12 @@ const ArcFlashSeconds = 0.35;
 const SparkSeconds = 0.14;
 
 /** A soft white-blue glow for the arc and the sparks. */
-function glowTexture(): THREE.Texture {
-  const size = 64;
-  const [element, c] = canvas2d(size, size);
-  const gradient = c.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  gradient.addColorStop(0, 'rgba(255,255,255,1)');
-  gradient.addColorStop(0.25, 'rgba(190,210,255,0.85)');
-  gradient.addColorStop(1, 'rgba(120,150,255,0)');
-  c.fillStyle = gradient;
-  c.fillRect(0, 0, size, size);
-  return canvasTexture(element);
-}
+const glowTexture = () =>
+  radialTexture(64, [
+    [0, 'rgba(255,255,255,1)'],
+    [0.25, 'rgba(190,210,255,0.85)'],
+    [1, 'rgba(120,150,255,0)'],
+  ]);
 
 /** At the player's pantograph head: an arc is a big bluish white flash that lights the scene, a spark a small one. */
 export class PantographGlow implements SceneLayer {

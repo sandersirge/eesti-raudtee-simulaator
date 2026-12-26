@@ -75,7 +75,7 @@ export const forestCover = (x: number, lateral: number) =>
 /** Which kinds dominate here (spruce, pine or broadleaf stands). */
 export const standMix = (x: number, lateral: number) => noise(x, lateral, Trees.mixNoiseMeters, 2);
 
-export function inStationArea(track: Track, x: number, lateral: number, radius: number): boolean {
+function inStationArea(track: Track, x: number, lateral: number, radius: number): boolean {
   for (const station of track.stations)
     if (
       x > station.startMeters - Trees.stationMarginMeters &&
@@ -208,7 +208,7 @@ export function inYard(
 }
 
 /** How much of a mown yard the ground at (x, lateral) is: 1 inside, fading out at the edge. */
-export function yardShare(farms: readonly Farmstead[], x: number, lateral: number): number {
+function yardShare(farms: readonly Farmstead[], x: number, lateral: number): number {
   let share = 0;
   for (const farm of farms)
     share = Math.max(
